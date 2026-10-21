@@ -40,6 +40,11 @@ struct RideWeatherChip: View {
             RideWeatherAttributionLabel(style: .compact, url: rideWeatherModel.attributionURL)
          }
       }
+      // The mark hangs under the pill. The row aligns on this guide, which is
+      // the pill's own center, so radar and day/night stay on the same line.
+      .alignmentGuide(VerticalAlignment.center) { _ in
+         RideSensorChip<EmptyView>.height / 2
+      }
       .task { await rideWeatherModel.runRefreshLoop() }
       .onChange(of: scenePhase) { _, phase in
          guard phase == .active else { return }
@@ -97,7 +102,7 @@ struct RideWeatherChip: View {
 
 private extension String {
    static let pendingIcon = "cloud"
-   static let absentIcon = "cloud.slash"
+   static let absentIcon = "icloud.slash"
 }
 
 #Preview {

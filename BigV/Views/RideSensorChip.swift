@@ -71,7 +71,7 @@ struct RideSensorChip<Glyph: View>: View {
          }
 
          RideSensorChip {
-            Image(systemName: "cloud.slash")
+            Image(systemName: "icloud.slash")
                .font(.caption.weight(.semibold))
                .foregroundStyle(RideDashboardTheme.ink(0.4))
          }
