@@ -26,7 +26,7 @@ struct BigVeloPlusStoreTests {
       defaults.set(lapsed, forKey: "ride.access.trialBeganAt")
       defaults.set(true, forKey: "ride.access.isPlus")
 
-      let store = BigVeloPlusStore(defaults: defaults)
+      let store = BigVeloPlusStore(defaults: defaults, originalPurchaseDate: { nil })
 
       #expect(store.isPlus)
       #expect(store.accessStatus == .subscribed)
@@ -38,10 +38,23 @@ struct BigVeloPlusStoreTests {
       let lapsed = Date.now.addingTimeInterval(-RideAccessPolicy.trialLength * 2)
       defaults.set(lapsed, forKey: "ride.access.trialBeganAt")
 
-      let store = BigVeloPlusStore(defaults: defaults)
+      let store = BigVeloPlusStore(defaults: defaults, originalPurchaseDate: { nil })
 
       #expect(!store.isPlus)
       #expect(store.accessStatus == .expired)
       #expect(!store.canBeginRide)
+   }
+
+   @Test func reinstallingDoesNotRestartTheTrial() async throws {
+      let defaults = try makeDefaults()
+      let firstDownload = Date.now.addingTimeInterval(-RideAccessPolicy.trialLength * 2)
+      let store = BigVeloPlusStore(defaults: defaults) { firstDownload }
+
+      await store.reconcileTrialClock()
+
+      #expect(store.accessStatus == .expired)
+      #expect(!store.canBeginRide)
+      let stored = try #require(defaults.object(forKey: "ride.access.trialBeganAt") as? Date)
+      #expect(abs(stored.timeIntervalSince(firstDownload)) < 1)
    }
 }

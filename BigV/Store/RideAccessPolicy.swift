@@ -5,13 +5,28 @@
 
 import Foundation
 
-/// Thirty days of the whole product, then pay or read-only.
+/// Thirty days from this Apple ID's first download, then pay or read-only.
 ///
 /// Recording, live radar and Watch start follow `canBeginRide`. History, saved
-/// routes and export never read this policy.
+/// routes and export never read this policy. The on-device date is the fast
+/// path; `anchoredTrialBegan` pulls it back to the signed original download
+/// when that date is earlier, so deleting the app cannot open a new month.
 nonisolated enum RideAccessPolicy {
 
    static let trialLength: TimeInterval = 30 * 24 * 60 * 60
+
+   /// Earlier of this install's clock and the Apple ID's original download.
+   ///
+   /// A receipt dated in the future is refused. Trusting it would let a skewed
+   /// clock pretend the download has not happened yet.
+   static func anchoredTrialBegan(
+      local: Date,
+      originalPurchase: Date,
+      now: Date = .now
+   ) -> Date? {
+      guard originalPurchase <= now else { return nil }
+      return min(local, originalPurchase)
+   }
 
    enum Status: Equatable, Sendable {
       case subscribed

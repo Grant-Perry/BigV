@@ -47,6 +47,8 @@ struct BigVApp: App {
    @State private var routeHomeSettings: RouteHomeSettings
    @State private var routeHomeAddressViewModel: RouteHomeAddressViewModel
 
+   @Environment(\.scenePhase) private var scenePhase
+
    init() {
       let modelContainer = Self.makeModelContainer()
       let rideStorageManager = RideStorageManager(modelContext: modelContainer.mainContext)
@@ -295,6 +297,10 @@ struct BigVApp: App {
          .environment(rideBackToStartModel)
          .task {
             await bigVeloPlusStore.loadProducts()
+         }
+         .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await bigVeloPlusStore.reconcileTrialClock() }
          }
       }
       .modelContainer(sharedModelContainer)

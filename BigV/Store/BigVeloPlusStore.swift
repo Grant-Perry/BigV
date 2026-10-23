@@ -8,9 +8,14 @@ import StoreKit
 
 /// StoreKit 2 entitlement for BigVelo.
 ///
-/// Thirty days from first launch are the whole product. After that, `canBeginRide`
-/// is false unless this Apple ID owns monthly, yearly or lifetime. History, saved
-/// routes and export never read this store.
+/// Thirty days from this Apple ID's first download are the whole product.
+/// After that, `canBeginRide` is false unless this Apple ID owns monthly, yearly
+/// or lifetime. History, saved routes and export never read this store.
+///
+/// The date in `UserDefaults` answers START before StoreKit returns. The signed
+/// `AppTransaction.originalPurchaseDate` then wins when it is earlier, and that
+/// earlier date is what the next launch reads. Deleting the app deletes the
+/// local date. It does not delete the download date.
 @Observable
 @MainActor
 final class BigVeloPlusStore: RideRecordingAccessing {
@@ -27,7 +32,8 @@ final class BigVeloPlusStore: RideRecordingAccessing {
    /// True when an active subscription or the lifetime non-consumable is owned.
    private(set) var isPlus = false
 
-   /// First launch on this device. Resetting onboarding does not move this clock.
+   /// When the free month started. The earlier of this install's first launch
+   /// and the signed original download. Resetting onboarding does not move it.
    private(set) var trialBeganAt: Date
 
    private(set) var isLoadingProducts = false
@@ -87,6 +93,10 @@ final class BigVeloPlusStore: RideRecordingAccessing {
 
    @ObservationIgnored private var updatesTask: Task<Void, Never>?
    @ObservationIgnored private let defaults: UserDefaults
+   @ObservationIgnored private let originalPurchaseDate: @Sendable () async -> Date?
+   /// True once a verified download date has been applied. Failed reads stay
+   /// false so the next launch, foreground, or receipt pass can try again.
+   @ObservationIgnored private var didAnchorTrial = false
 
    private enum Key {
       static let trialBeganAt = "ride.access.trialBeganAt"
@@ -107,8 +117,12 @@ final class BigVeloPlusStore: RideRecordingAccessing {
    /// in the first second of a background launch, with no signal, long before
    /// `Product.products(for:)` returns — and a rider whose trial has lapsed but
    /// who owns Plus must not be refused while the catalog loads.
-   init(defaults: UserDefaults = .standard) {
+   init(
+      defaults: UserDefaults = .standard,
+      originalPurchaseDate: @escaping @Sendable () async -> Date? = verifiedOriginalPurchaseDate
+   ) {
       self.defaults = defaults
+      self.originalPurchaseDate = originalPurchaseDate
       if let stored = defaults.object(forKey: Key.trialBeganAt) as? Date {
          trialBeganAt = stored
       } else {
@@ -214,6 +228,31 @@ final class BigVeloPlusStore: RideRecordingAccessing {
 
    // MARK: - Entitlements
 
+   /// Pulls the free month back to the Apple ID's original download when that
+   /// date is earlier than this install. A missing or future receipt leaves the
+   /// local clock alone and does not count as anchored.
+   func reconcileTrialClock() async {
+      guard !didAnchorTrial else { return }
+      guard !Task.isCancelled else { return }
+      guard let original = await originalPurchaseDate() else { return }
+      guard !Task.isCancelled, !didAnchorTrial else { return }
+
+      let local = trialBeganAt
+      guard let anchored = RideAccessPolicy.anchoredTrialBegan(
+         local: local,
+         originalPurchase: original
+      ) else { return }
+
+      didAnchorTrial = true
+      let current = trialBeganAt
+      let began = min(current, anchored)
+      guard began < current else { return }
+
+      trialBeganAt = began
+      defaults.set(began, forKey: Key.trialBeganAt)
+      DebugPrint(mode: .persistence, "Trial clock anchored to the Apple ID's original download")
+   }
+
    /// Re-reads the local receipt and applies the verdict.
    ///
    /// Reads two views of the same receipt: `currentEntitlements` for what is
@@ -226,6 +265,8 @@ final class BigVeloPlusStore: RideRecordingAccessing {
    ///   every other pass an empty answer leaves the remembered value alone.
    @discardableResult
    func refreshEntitlement(authoritative: Bool = false) async -> PlusEntitlementResolver.Verdict {
+      await reconcileTrialClock()
+
       var evidence: [PlusEntitlementResolver.Evidence] = []
 
       for await result in Transaction.currentEntitlements {
@@ -245,15 +286,30 @@ final class BigVeloPlusStore: RideRecordingAccessing {
       return verdict
    }
 
-   /// First pass after launch, with a short back-off while StoreKit is silent.
-   /// Stops on the first real answer, or after the last retry, whichever comes
-   /// first; a rider with nothing to restore costs three cheap receipt reads.
+   /// First pass after launch, with a short back-off while StoreKit is silent
+   /// or the download date has not anchored yet. Stops when both are settled,
+   /// or after the last retry.
    private func refreshEntitlementAtLaunch() async {
       var verdict = await refreshEntitlement()
-      for delay in Self.silentRetryDelays where verdict == .noEvidence {
+      for delay in Self.silentRetryDelays where verdict == .noEvidence || !didAnchorTrial {
          try? await Task.sleep(for: delay)
          guard !Task.isCancelled else { return }
          verdict = await refreshEntitlement()
+      }
+   }
+
+   /// Signed original download for this Apple ID. Unverified, missing, or
+   /// thrown receipts return nil so the local clock stays until a later pass.
+   nonisolated private static func verifiedOriginalPurchaseDate() async -> Date? {
+      do {
+         switch try await AppTransaction.shared {
+            case .verified(let transaction):
+               return transaction.originalPurchaseDate
+            case .unverified:
+               return nil
+         }
+      } catch {
+         return nil
       }
    }
 

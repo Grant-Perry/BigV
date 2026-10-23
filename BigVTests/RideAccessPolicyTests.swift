@@ -57,4 +57,41 @@ struct RideAccessPolicyTests {
       #expect(status == .expired)
       #expect(RideAccessPolicy.canBeginRide(status) == false)
    }
+
+   @Test func aReinstallKeepsTheOriginalDownload() {
+      let now = Date(timeIntervalSince1970: 1_800_000_000)
+      let original = now.addingTimeInterval(-RideAccessPolicy.trialLength * 2)
+      let began = RideAccessPolicy.anchoredTrialBegan(
+         local: now,
+         originalPurchase: original,
+         now: now
+      )
+
+      #expect(began == original)
+      let status = RideAccessPolicy.status(trialBeganAt: began ?? now, isSubscribed: false, now: now)
+      #expect(status == .expired)
+   }
+
+   @Test func theReceiptCannotMoveTheClockLater() {
+      let now = Date(timeIntervalSince1970: 1_800_000_000)
+      let local = now.addingTimeInterval(-5 * 86_400)
+      let began = RideAccessPolicy.anchoredTrialBegan(
+         local: local,
+         originalPurchase: now.addingTimeInterval(-86_400),
+         now: now
+      )
+
+      #expect(began == local)
+   }
+
+   @Test func aFutureReceiptIsIgnored() {
+      let now = Date(timeIntervalSince1970: 1_800_000_000)
+      let began = RideAccessPolicy.anchoredTrialBegan(
+         local: now,
+         originalPurchase: now.addingTimeInterval(86_400),
+         now: now
+      )
+
+      #expect(began == nil)
+   }
 }

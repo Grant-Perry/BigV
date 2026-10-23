@@ -76,7 +76,7 @@ struct RidePlusPricingCard: View {
    }
 
    /// Guideline 3.1.2 — period, price (on the rows), auto-renew, and where to cancel.
-   private static let autoRenewCopy = "BigVelo+ Monthly and Yearly auto-renew unless you cancel at least 24 hours before the period ends. Payment is charged to your Apple ID at confirmation. Manage or cancel in Settings or your Apple ID subscriptions. The 30-day device trial is separate and is not an App Store introductory offer. Lifetime is a one-time purchase."
+   private static let autoRenewCopy = "BigVelo+ Monthly and Yearly auto-renew unless you cancel at least 24 hours before the period ends. Payment is charged to your Apple ID at confirmation. Manage or cancel in Settings or your Apple ID subscriptions. The 30-day trial follows this Apple ID's first download of BigVelo. It is not an App Store introductory offer and does not auto-renew. Lifetime is a one-time purchase."
 
    private func pricingRow(
       title: String,
