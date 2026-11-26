@@ -5,7 +5,8 @@
 
 import Foundation
 
-/// Writes a recorded ride as GPX 1.1 so other apps can open the track.
+/// Writes a track as GPX 1.1 so other apps can open it: a recorded ride, or a
+/// planned route that has no clock yet and may have no altitudes.
 nonisolated enum RideGPXExporter {
 
    enum Failure: Error, Equatable {
@@ -13,15 +14,16 @@ nonisolated enum RideGPXExporter {
    }
 
    struct Point: Sendable {
-      let timestamp: Date
+      /// `nil` for a planned route: nobody has ridden it at any time.
+      var timestamp: Date? = nil
       let latitude: Double
       let longitude: Double
-      let altitude: Double
+      var altitude: Double? = nil
    }
 
    static func data(
       name: String,
-      startDate: Date,
+      startDate: Date?,
       points: [Point]
    ) throws(Failure) -> Data {
       guard points.count >= 2 else { throw .noTrack }
@@ -30,20 +32,29 @@ nonisolated enum RideGPXExporter {
       iso.formatOptions = [.withInternetDateTime]
 
       let trackPoints = points.map { point in
-         """
-               <trkpt lat="\(gpxNumber(point.latitude))" lon="\(gpxNumber(point.longitude))">
-                  <ele>\(gpxNumber(point.altitude))</ele>
-                  <time>\(iso.string(from: point.timestamp))</time>
-               </trkpt>
-         """
+         var lines = [
+            "         <trkpt lat=\"\(gpxNumber(point.latitude))\" lon=\"\(gpxNumber(point.longitude))\">"
+         ]
+         if let altitude = point.altitude {
+            lines.append("            <ele>\(gpxNumber(altitude))</ele>")
+         }
+         if let timestamp = point.timestamp {
+            lines.append("            <time>\(iso.string(from: timestamp))</time>")
+         }
+         lines.append("         </trkpt>")
+         return lines.joined(separator: "\n")
       }.joined(separator: "\n")
+
+      var metadata = ["      <name>\(escaped(name))</name>"]
+      if let startDate {
+         metadata.append("      <time>\(iso.string(from: startDate))</time>")
+      }
 
       let xml = """
       <?xml version="1.0" encoding="UTF-8"?>
       <gpx version="1.1" creator="BigVelo" xmlns="http://www.topografix.com/GPX/1/1">
          <metadata>
-            <name>\(escaped(name))</name>
-            <time>\(iso.string(from: startDate))</time>
+      \(metadata.joined(separator: "\n"))
          </metadata>
          <trk>
             <name>\(escaped(name))</name>

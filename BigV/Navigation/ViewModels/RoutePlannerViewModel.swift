@@ -433,6 +433,26 @@ final class RoutePlannerViewModel {
       plannedRouteManager.clear()
    }
 
+   // MARK: - GPX Export
+
+   /// The route in preview, ready to share. `nil` outside preview.
+   var selectedRouteGPXFile: PlannedRouteGPXFile? {
+      gpxFile(for: selectedCandidate, to: destination)
+   }
+
+   /// The route being followed, lead-in and any reroute included.
+   var activeRouteGPXFile: PlannedRouteGPXFile? {
+      gpxFile(for: plannedRouteManager.activeRoute, to: plannedRouteManager.destination)
+   }
+
+   private func gpxFile(
+      for route: PlannedRoute?,
+      to destination: RouteDestination?
+   ) -> PlannedRouteGPXFile? {
+      guard let route, route.isDrawable, let destination else { return nil }
+      return PlannedRouteGPXFile(route: route, name: destination.name)
+   }
+
    // MARK: - Favorites
 
    var favorites: [SavedRouteFavorite] { routeFavoriteStore.favorites }

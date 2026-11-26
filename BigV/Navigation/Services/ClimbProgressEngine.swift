@@ -17,7 +17,7 @@ import Foundation
 /// The progress scalar is `RouteGuidanceProgress.distanceAlongRoute`, which is
 /// already provider-scaled into the same space the profile's distances live
 /// in. Guidance math is not touched here; this engine only reads its output.
-struct ClimbProgressEngine {
+nonisolated struct ClimbProgressEngine {
 
    // MARK: - Route
 

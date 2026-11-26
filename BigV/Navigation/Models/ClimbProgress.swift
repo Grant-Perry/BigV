@@ -16,7 +16,7 @@ import Foundation
 /// Every forward-looking field is optional and `nil` means "not known", never
 /// zero: a route without an elevation profile, or no route at all, must show
 /// nothing rather than a confident wrong number.
-struct ClimbProgress: Sendable, Equatable {
+nonisolated struct ClimbProgress: Sendable, Equatable {
 
    // MARK: - Route
 

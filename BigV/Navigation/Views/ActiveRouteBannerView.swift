@@ -13,6 +13,7 @@ struct ActiveRouteBannerView: View {
 
    let destinationName: String
    let isRideActive: Bool
+   let gpxFile: PlannedRouteGPXFile?
    let onStopRoute: () -> Void
 
    var body: some View {
@@ -36,6 +37,17 @@ struct ActiveRouteBannerView: View {
                .tint(RideDashboardTheme.ink(0.7))
                .accessibilityHint(stopHint)
                .accessibilityIdentifier("planner.banner.stopRoute")
+         }
+
+         if let gpxFile {
+            ShareLink(item: gpxFile, preview: SharePreview(gpxFile.fileName)) {
+               Label("Export GPX", systemImage: "square.and.arrow.up")
+                  .frame(maxWidth: .infinity)
+            }
+            .font(.subheadline.weight(.bold))
+            .buttonStyle(.bordered)
+            .tint(RideDashboardTheme.ink(0.7))
+            .accessibilityIdentifier("planner.banner.exportGPX")
          }
       }
       .padding(.horizontal, 14)
@@ -63,6 +75,7 @@ struct ActiveRouteBannerView: View {
       ActiveRouteBannerView(
          destinationName: "Noland Trail",
          isRideActive: true,
+         gpxFile: nil,
          onStopRoute: {}
       )
       .padding()

@@ -35,6 +35,17 @@ struct RoutePlannerView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackgroundVisibility(.visible, for: .navigationBar)
             .toolbar {
+               // Preview only: a followed route exports from its banner.
+               if let file = routePlannerViewModel.selectedRouteGPXFile {
+                  ToolbarItem(placement: .topBarLeading) {
+                     ShareLink(item: file, preview: SharePreview(file.fileName)) {
+                        Image(systemName: "square.and.arrow.up")
+                     }
+                     .accessibilityLabel("Export GPX")
+                     .accessibilityIdentifier("planner.button.exportGPX")
+                  }
+               }
+
                ToolbarItem(placement: .topBarTrailing) {
                   if routePlannerViewModel.hasActiveRoute {
                      Button("Stop Route") {

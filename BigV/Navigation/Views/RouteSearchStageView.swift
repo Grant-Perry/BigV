@@ -63,6 +63,7 @@ struct RouteSearchStageView: View {
             ActiveRouteBannerView(
                destinationName: destinationName,
                isRideActive: rideViewModel.isRideActive,
+               gpxFile: routePlannerViewModel.activeRouteGPXFile,
                onStopRoute: onStopRoute
             )
          }
