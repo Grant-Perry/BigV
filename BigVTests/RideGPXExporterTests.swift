@@ -45,6 +45,20 @@ struct RideGPXExporterTests {
       }
    }
 
+   @Test func fileNameCarriesTheLocalStartTime() throws {
+      let start = Date(timeIntervalSince1970: 1_700_000_000)
+      let newYork = try #require(TimeZone(identifier: "America/New_York"))
+
+      #expect(
+         RideGPXExporter.fileName(startDate: start, timeZone: newYork)
+            == "BigVelo-2023-11-14-1713.gpx"
+      )
+      #expect(
+         RideGPXExporter.fileName(startDate: start.addingTimeInterval(600), timeZone: newYork)
+            == "BigVelo-2023-11-14-1723.gpx"
+      )
+   }
+
    @Test func namesEscapeMarkup() throws {
       let start = Date(timeIntervalSince1970: 1_700_000_000)
       let points = [

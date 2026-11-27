@@ -68,11 +68,13 @@ nonisolated enum RideGPXExporter {
       return Data(xml.utf8)
    }
 
-   static func fileName(startDate: Date) -> String {
+   /// "BigVelo-2026-08-30-1053.gpx", on the rider's own clock so it matches the
+   /// ride list. The start time keeps rides from the same day apart.
+   static func fileName(startDate: Date, timeZone: TimeZone = .current) -> String {
       let formatter = DateFormatter()
       formatter.locale = Locale(identifier: "en_US_POSIX")
-      formatter.timeZone = TimeZone(secondsFromGMT: 0)
-      formatter.dateFormat = "yyyy-MM-dd"
+      formatter.timeZone = timeZone
+      formatter.dateFormat = "yyyy-MM-dd-HHmm"
       return "BigVelo-\(formatter.string(from: startDate)).gpx"
    }
 
