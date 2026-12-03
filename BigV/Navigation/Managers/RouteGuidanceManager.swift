@@ -47,12 +47,54 @@ final class RouteGuidanceManager {
    private(set) var destinationName: String?
 
    /// Live straight-line compass guidance when no road route is available —
-   /// either approaching a trailhead off-road or rejoining a route off-course.
-   private(set) var homing: RouteHomingGuidance?
+   /// either approaching a trailhead off-road (including pre-ride standby right
+   /// after tapping Follow Route) or rejoining a route off-course.
+   var homing: RouteHomingGuidance? {
+      activeHoming ?? standbyDirectApproachHoming
+   }
 
-   /// Last accepted rider coordinate, exposed so the map can draw a live
-   /// dashed vector tether from the rider to `homing?.targetCoordinate`.
-   private(set) var latestRiderCoordinate: CLLocationCoordinate2D?
+   /// Last known rider coordinate, exposed so the map can stay centered on the
+   /// rider and draw a live dashed vector tether to `homing?.targetCoordinate`.
+   var latestRiderCoordinate: CLLocationCoordinate2D? {
+      recordingRiderCoordinate
+         ?? standbyRiderCoordinate
+         ?? plannedRouteManager.directApproachOrigin
+   }
+
+   /// True when a direct-approach route is armed while idle, so the cockpit
+   /// streams lightweight foreground location updates until recording starts.
+   var needsStandbyLocation: Bool {
+      phase == .inactive && plannedRouteManager.needsDirectApproach
+   }
+
+   /// Trail distance for the standby footer before recording has started.
+   var standbyTrailDistance: CLLocationDistance {
+      plannedRouteManager.activeRoute?.distance ?? 0
+   }
+
+   private var activeHoming: RouteHomingGuidance?
+   private var recordingRiderCoordinate: CLLocationCoordinate2D?
+   private var standbyRiderCoordinate: CLLocationCoordinate2D?
+
+   private var standbyDirectApproachHoming: RouteHomingGuidance? {
+      guard phase == .inactive,
+            plannedRouteManager.needsDirectApproach,
+            let route = plannedRouteManager.activeRoute,
+            let target = route.startCoordinate,
+            let origin = standbyRiderCoordinate ?? plannedRouteManager.directApproachOrigin,
+            RideRouteDownsampler.isUsable(origin),
+            RideRouteDownsampler.isUsable(target)
+      else { return nil }
+
+      return RouteHomingGuidance(
+         kind: .trailhead,
+         targetLatitude: target.latitude,
+         targetLongitude: target.longitude,
+         distance: RideRouteDownsampler.meters(from: origin, to: target),
+         bearing: RouteGuidanceGeometry.bearing(from: origin, to: target),
+         isMovingAway: false
+      )
+   }
 
    /// Real MapKit steps from the active route. Empty when nothing is being followed.
    var maneuvers: [PlannedRouteManeuver] {
@@ -176,7 +218,8 @@ final class RouteGuidanceManager {
          timestamp: location.timestamp
       )
       latestFix = fix
-      latestRiderCoordinate = location.coordinate
+      recordingRiderCoordinate = location.coordinate
+      standbyRiderCoordinate = nil
 
       if isInDirectApproach {
          followDirectApproach(fix)
@@ -207,8 +250,9 @@ final class RouteGuidanceManager {
       progress = .inactive
       phase = .inactive
       destinationName = nil
-      homing = nil
-      latestRiderCoordinate = nil
+      activeHoming = nil
+      recordingRiderCoordinate = nil
+      standbyRiderCoordinate = nil
       isInDirectApproach = false
       directApproachStartCoordinate = nil
       followedRouteID = nil
@@ -251,6 +295,29 @@ final class RouteGuidanceManager {
       stop()
    }
 
+   /// Lightweight foreground position stream while a direct-approach route is
+   /// armed before the rider presses START. Cancelled automatically the moment
+   /// recording starts, navigation ends, or the app leaves the foreground.
+   func runStandbyLocationUpdates() async {
+      guard needsStandbyLocation else { return }
+
+      do {
+         for try await update in CLLocationUpdate.liveUpdates(.default) {
+            guard !Task.isCancelled, needsStandbyLocation else { return }
+            if update.authorizationDenied || update.authorizationDeniedGlobally { return }
+
+            guard let location = update.location,
+                  location.horizontalAccuracy >= 0,
+                  RideRouteDownsampler.isUsable(location.coordinate)
+            else { continue }
+
+            standbyRiderCoordinate = location.coordinate
+         }
+      } catch {
+         DebugPrint(mode: .navigation, "Standby homing location stopped: \(error.localizedDescription)")
+      }
+   }
+
    // MARK: - Route Activation
 
    private func begin(_ route: PlannedRoute, greeting: String?) {
@@ -258,7 +325,8 @@ final class RouteGuidanceManager {
 
       engine.prepare(route)
       homingTracker.reset()
-      homing = nil
+      activeHoming = nil
+      standbyRiderCoordinate = nil
       isInDirectApproach = false
       directApproachStartCoordinate = nil
       progress = engine.progress
@@ -312,7 +380,7 @@ final class RouteGuidanceManager {
       ) {
          isInDirectApproach = false
          directApproachStartCoordinate = nil
-         homing = nil
+         activeHoming = nil
          homingTracker.reset()
          plannedRouteManager.clearDirectApproach()
 
@@ -337,7 +405,7 @@ final class RouteGuidanceManager {
          riderCourse: fix.course,
          at: fix.timestamp
       ) {
-         homing = update.guidance
+         activeHoming = update.guidance
          progress = RouteGuidanceProgress(
             isTracking: false,
             distanceAlongRoute: 0,
@@ -403,7 +471,7 @@ final class RouteGuidanceManager {
          case .regainedRoute:
             cancelRerouting()
             rerouteFailureCount = 0
-            homing = nil
+            activeHoming = nil
             homingTracker.reset()
             announcer.speak("Back on route.")
 
@@ -421,8 +489,9 @@ final class RouteGuidanceManager {
       cancelRerouting()
       engine.reset()
       homingTracker.reset()
-      homing = nil
-      latestRiderCoordinate = nil
+      activeHoming = nil
+      recordingRiderCoordinate = nil
+      standbyRiderCoordinate = nil
       isInDirectApproach = false
       directApproachStartCoordinate = nil
       followedRouteID = nil
@@ -442,8 +511,8 @@ final class RouteGuidanceManager {
       guard phase == .rerouteUnavailable || phase == .offRoute,
             let target = progress.nearestRouteCoordinate
       else {
-         if homing != nil {
-            homing = nil
+         if activeHoming != nil {
+            activeHoming = nil
             homingTracker.reset()
          }
          return
@@ -460,7 +529,7 @@ final class RouteGuidanceManager {
          at: fix.timestamp,
          allowVoice: phase == .rerouteUnavailable
       ) {
-         homing = update.guidance
+         activeHoming = update.guidance
          if let spoken = update.spokenAnnouncement {
             announcer.speak(spoken)
          }
@@ -655,7 +724,7 @@ final class RouteGuidanceManager {
             at: fix.timestamp,
             allowVoice: false
          ) {
-            homing = update.guidance
+            activeHoming = update.guidance
          }
       } else {
          announcer.speak("Could not find a new route. Head back to the route.")

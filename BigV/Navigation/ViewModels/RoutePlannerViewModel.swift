@@ -291,7 +291,8 @@ final class RoutePlannerViewModel {
          prepared.route,
          to: destination,
          course: prepared.course,
-         needsDirectApproach: prepared.needsDirectApproach
+         needsDirectApproach: prepared.needsDirectApproach,
+         directApproachOrigin: prepared.origin
       )
       enrichActiveRouteIfNeeded(prepared.route)
 
@@ -322,7 +323,12 @@ final class RoutePlannerViewModel {
       _ route: PlannedRoute,
       destination: RouteDestination,
       ticket: UInt64
-   ) async -> (route: PlannedRoute, course: PlannedRoute?, needsDirectApproach: Bool)? {
+   ) async -> (
+      route: PlannedRoute,
+      course: PlannedRoute?,
+      needsDirectApproach: Bool,
+      origin: CLLocationCoordinate2D?
+   )? {
       guard route.source != .appleMaps,
             let origin = await currentLocationProbe.coordinate(),
             let start = route.startCoordinate,
@@ -330,7 +336,7 @@ final class RoutePlannerViewModel {
       else {
          guard generation.isCurrent(ticket) else { return nil }
          let protectedCourse = route.source != .appleMaps ? route : nil
-         return (route, protectedCourse, false)
+         return (route, protectedCourse, false, nil)
       }
 
       isPlanningApproach = true
@@ -344,20 +350,22 @@ final class RoutePlannerViewModel {
          let approaches = try await plannedRouteProvider.routes(from: origin, to: trailhead)
          guard generation.isCurrent(ticket) else { return nil }
 
-         if let approach = approaches.first(where: \.isDrawable),
+         if let approach = approaches.first(where: {
+               RouteApproachPolicy.isUsableApproach($0, from: origin, to: start)
+            }),
             let stitched = PlannedRouteApproachAssembler.stitched(approach: approach, course: route) {
             DebugPrint(
                mode: .navigation,
                "Stitched \(Int(approach.distance)) m approach onto \(route.name)"
             )
-            return (stitched, route, false)
+            return (stitched, route, false, origin)
          }
       } catch {
          DebugPrint(mode: .navigation, "Approach planning failed — switching to direct compass homing: \(error)")
       }
 
       guard generation.isCurrent(ticket) else { return nil }
-      return (route, route, true)
+      return (route, route, true, origin)
    }
 
    func cancelPreview() {

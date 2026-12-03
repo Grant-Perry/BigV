@@ -748,6 +748,35 @@ struct RouteGuidanceManagerTests {
       #expect(manager.phase == .guiding)
       #expect(manager.homing == nil)
    }
+
+   @Test func directApproachShowsStandbyHomingImmediatelyBeforeRecordingStarts() {
+      let trail = gpxTrail(startingAtEast: 1_200, length: 600)
+      let plannedRouteManager = PlannedRouteManager()
+      plannedRouteManager.activate(
+         trail,
+         to: RouteDestination(name: trail.name, coordinate: point(east: 1_800)),
+         course: trail,
+         needsDirectApproach: true,
+         directApproachOrigin: point(east: 0)
+      )
+      let manager = makeManager(planner: FakeRoutePlanner(), plannedRouteManager: plannedRouteManager)
+      let viewModel = RouteGuidanceViewModel(routeGuidanceManager: manager)
+
+      // Still idle (hasn't hit START), yet standby pointer & distance are ready immediately.
+      #expect(manager.phase == .inactive)
+      #expect(manager.homing?.kind == .trailhead)
+      #expect(abs((manager.homing?.distance ?? 0) - 1_200) < 15)
+      #expect(abs((manager.homing?.bearing ?? 0) - 90) < 2)
+      #expect(viewModel.showsBanner == true)
+      #expect(viewModel.isDirectApproach == true)
+      #expect(manager.needsStandbyLocation == true)
+
+      // Ending navigation clears standby homing immediately.
+      viewModel.endNavigation()
+      #expect(manager.homing == nil)
+      #expect(viewModel.showsBanner == false)
+      #expect(manager.needsStandbyLocation == false)
+   }
 }
 
 // MARK: - Fake Planner

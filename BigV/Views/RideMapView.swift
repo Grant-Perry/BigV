@@ -18,7 +18,7 @@ struct RideMapView: View {
       ZStack(alignment: .top) {
          RideMapCanvasView(
             rideMapViewModel: rideMapViewModel,
-            showsCompass: !routeGuidanceViewModel.isActive
+            showsCompass: !routeGuidanceViewModel.showsBanner
          )
 
          RideMapOverlayView(

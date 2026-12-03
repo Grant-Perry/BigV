@@ -18,6 +18,12 @@ nonisolated enum RouteApproachPolicy {
    /// see the trailhead."
    static let nearStartDistance: CLLocationDistance = 200
 
+   /// Maximum gap between an Apple Maps approach's snapped endpoints and the
+   /// rider's actual origin or trailhead. Out in the woods, MapKit can snap
+   /// both ends to a road half a mile away — rejecting those hands control
+   /// straight to direct compass homing instead of a disconnected road line.
+   static let maxApproachSnapGap: CLLocationDistance = 250
+
    /// Whether Apple should be asked for cycling directions to `start`.
    static func needsApproach(
       from origin: CLLocationCoordinate2D,
@@ -28,5 +34,22 @@ nonisolated enum RouteApproachPolicy {
       else { return false }
 
       return RideRouteDownsampler.meters(from: origin, to: start) > nearStartDistance
+   }
+
+   /// Whether an Apple cycling approach genuinely connects `origin` to `start`
+   /// rather than snapping either end onto a distant road.
+   static func isUsableApproach(
+      _ approach: PlannedRoute,
+      from origin: CLLocationCoordinate2D,
+      to start: CLLocationCoordinate2D
+   ) -> Bool {
+      guard approach.isDrawable,
+            let approachStart = approach.startCoordinate,
+            let approachEnd = approach.endCoordinate
+      else { return false }
+
+      let originGap = RideRouteDownsampler.meters(from: origin, to: approachStart)
+      let trailheadGap = RideRouteDownsampler.meters(from: approachEnd, to: start)
+      return originGap <= maxApproachSnapGap && trailheadGap <= maxApproachSnapGap
    }
 }

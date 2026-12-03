@@ -41,6 +41,11 @@ final class PlannedRouteManager {
    /// so guidance should open in direct compass-homing mode to the trailhead.
    private(set) var needsDirectApproach = false
 
+   /// The rider's probed location at the moment direct approach was activated,
+   /// so compass homing and the map tether can render immediately — even before
+   /// recording starts.
+   private(set) var directApproachOrigin: CLLocationCoordinate2D?
+
    var hasActiveRoute: Bool { activeRoute?.isDrawable ?? false }
 
    // MARK: - Intent
@@ -49,12 +54,14 @@ final class PlannedRouteManager {
       _ route: PlannedRoute,
       to destination: RouteDestination,
       course: PlannedRoute? = nil,
-      needsDirectApproach: Bool = false
+      needsDirectApproach: Bool = false,
+      directApproachOrigin: CLLocationCoordinate2D? = nil
    ) {
       activeRoute = route
       self.destination = destination
       courseRoute = course
       self.needsDirectApproach = needsDirectApproach
+      self.directApproachOrigin = directApproachOrigin
 
       DebugPrint(
          mode: .navigation,
@@ -66,6 +73,7 @@ final class PlannedRouteManager {
    /// the course line, ending the direct-approach phase.
    func clearDirectApproach() {
       needsDirectApproach = false
+      directApproachOrigin = nil
    }
 
    /// Attaches elevation to the active route in place, if it is still the one
@@ -94,6 +102,7 @@ final class PlannedRouteManager {
       destination = nil
       courseRoute = nil
       needsDirectApproach = false
+      directApproachOrigin = nil
 
       DebugPrint(mode: .navigation, "Cleared planned route")
    }

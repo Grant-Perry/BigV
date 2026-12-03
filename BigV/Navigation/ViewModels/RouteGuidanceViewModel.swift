@@ -30,14 +30,26 @@ final class RouteGuidanceViewModel {
 
    var isActive: Bool { phase.isActive }
    var isGuiding: Bool { phase == .guiding }
-   var isDirectApproach: Bool { phase == .directApproach }
+   var isDirectApproach: Bool { phase == .directApproach || homing?.kind == .trailhead }
    var hasArrived: Bool { phase == .arrived }
 
-   /// Live straight-line bearing and distance when no road route is available.
+   /// Live straight-line bearing and distance when no road route is available
+   /// — both while recording and in pre-ride standby right after Follow Route.
    var homing: RouteHomingGuidance? { routeGuidanceManager.homing }
    var isHoming: Bool { homing != nil }
    var homingTargetBearing: Double? { homing?.bearing }
    var isHomingMovingAway: Bool { homing?.isMovingAway ?? false }
+
+   /// Whether the guidance strip (dashboard/traffic) and banner (expanded map)
+   /// should be visible — true during live guidance and during pre-ride direct
+   /// homing so the pointer and distance appear immediately after Follow Route.
+   var showsBanner: Bool { isActive || isHoming }
+
+   var needsStandbyLocation: Bool { routeGuidanceManager.needsStandbyLocation }
+
+   func runStandbyLocationUpdates() async {
+      await routeGuidanceManager.runStandbyLocationUpdates()
+   }
 
    /// Whether the rider is being shown a turn rather than a problem.
    var showsInstruction: Bool {
@@ -77,7 +89,10 @@ final class RouteGuidanceViewModel {
    // MARK: - Destination Readouts
 
    var distanceRemaining: String {
-      RouteGuidanceFormatters.distanceRemaining(progress.distanceRemaining)
+      let meters = (!isActive && isDirectApproach)
+         ? routeGuidanceManager.standbyTrailDistance
+         : progress.distanceRemaining
+      return RouteGuidanceFormatters.distanceRemaining(meters)
    }
 
    var distanceRemainingUnit: String { RideUnitSystem.current.distanceUnit }

@@ -31,4 +31,52 @@ struct RouteApproachPolicyTests {
       #expect(RouteApproachPolicy.needsApproach(from: nullIsland, to: Self.start) == false)
       #expect(RouteApproachPolicy.needsApproach(from: Self.start, to: nullIsland) == false)
    }
+
+   @Test func approachConnectingOriginToTrailheadIsUsable() {
+      let origin = point(east: 0)
+      let trailhead = point(east: 1_200)
+      let approach = PlannedRoute(
+         id: UUID(),
+         source: .appleMaps,
+         name: "Road",
+         coordinates: [point(east: 30), point(east: 1_160)],
+         distance: 1_130,
+         expectedTravelTime: 250,
+         maneuvers: [],
+         advisories: []
+      )
+
+      #expect(RouteApproachPolicy.isUsableApproach(approach, from: origin, to: trailhead))
+   }
+
+   @Test func approachSnappedToDistantRoadIsRejected() {
+      let origin = point(east: 0)
+      let trailhead = point(east: 1_200)
+
+      // Apple snapped the destination end 400 m short of the off-road trailhead.
+      let shortEnd = PlannedRoute(
+         id: UUID(),
+         source: .appleMaps,
+         name: "Highway",
+         coordinates: [point(east: 20), point(east: 800)],
+         distance: 780,
+         expectedTravelTime: 180,
+         maneuvers: [],
+         advisories: []
+      )
+      #expect(RouteApproachPolicy.isUsableApproach(shortEnd, from: origin, to: trailhead) == false)
+
+      // Apple snapped the start 400 m away from where the rider is standing.
+      let farStart = PlannedRoute(
+         id: UUID(),
+         source: .appleMaps,
+         name: "Highway",
+         coordinates: [point(east: 400), point(east: 1_190)],
+         distance: 790,
+         expectedTravelTime: 180,
+         maneuvers: [],
+         advisories: []
+      )
+      #expect(RouteApproachPolicy.isUsableApproach(farStart, from: origin, to: trailhead) == false)
+   }
 }

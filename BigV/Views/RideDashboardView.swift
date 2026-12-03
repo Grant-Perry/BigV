@@ -110,7 +110,7 @@ struct RideDashboardView: View {
             onShowRadar: onShowRadar
          )
 
-         if routeGuidanceViewModel.isActive {
+         if routeGuidanceViewModel.showsBanner {
             RouteGuidanceStripView(
                routeGuidanceViewModel: routeGuidanceViewModel,
                rideMapViewModel: rideMapViewModel,

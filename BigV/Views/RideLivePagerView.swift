@@ -72,6 +72,10 @@ struct RideLivePagerView: View {
       .onChange(of: routeGuidanceViewModel.isHoming) { _, _ in
          updateCompass()
       }
+      .task(id: standbyLocationActive) {
+         guard standbyLocationActive else { return }
+         await routeGuidanceViewModel.runStandbyLocationUpdates()
+      }
       .onChange(of: rideViewModel.selectedCockpitPage) { _, page in
          updateCompass()
          if page == .map { isMapPageMounted = true }
@@ -93,6 +97,10 @@ struct RideLivePagerView: View {
          else { return }
          withAnimation { rideViewModel.selectedCockpitPage = .climb }
       }
+   }
+
+   private var standbyLocationActive: Bool {
+      routeGuidanceViewModel.needsStandbyLocation && scenePhase == .active
    }
 
    private func updateCompass() {

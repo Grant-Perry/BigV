@@ -21,7 +21,7 @@ struct RideMapOverlayView: View {
 
    var body: some View {
       VStack(spacing: 10) {
-         if routeGuidanceViewModel.isActive {
+         if routeGuidanceViewModel.showsBanner {
             RouteGuidanceBannerView(
                routeGuidanceViewModel: routeGuidanceViewModel,
                rideMapViewModel: rideMapViewModel,
@@ -68,7 +68,7 @@ struct RideMapOverlayView: View {
          // The banner already names where the rider is going and how to stop, so
          // the chip would only be a second copy competing for the same corner.
          if let destinationName = rideMapViewModel.destinationName,
-            !routeGuidanceViewModel.isActive {
+            !routeGuidanceViewModel.showsBanner {
             destinationChip(name: destinationName)
          }
       }

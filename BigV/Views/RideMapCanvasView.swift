@@ -123,7 +123,7 @@ struct RideMapCanvasView: View {
       }
       .onChange(of: rideMapViewModel.plannedRouteID) { _, newID in
          guard newID != nil else { return }
-         rideMapViewModel.framePlannedRoute()
+         rideMapViewModel.recenter()
       }
       .onChange(of: rideMapViewModel.isIdle) { _, isIdle in
          guard !isIdle else { return }

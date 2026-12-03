@@ -84,7 +84,10 @@ struct RideRootView: View {
                routePlannerViewModel: routePlannerViewModel,
                rideViewModel: rideViewModel,
                routeHomeAddressViewModel: routeHomeAddressViewModel,
-               onFollowRoute: { selectedTab = .dashboard },
+               onFollowRoute: {
+                  rideMapViewModel.recenter()
+                  selectedTab = .dashboard
+               },
                onStopRoute: { routeGuidanceViewModel.endNavigation() }
             )
          }

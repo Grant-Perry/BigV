@@ -146,7 +146,7 @@ final class RideMapViewModel {
       else { return }
 
       lastFollowReassertAt = now
-      cameraPosition = .followRider
+      cameraPosition = followRiderCamera
    }
 
    /// The camera to freeze on when the rider takes over. Deliberately untracked:
@@ -332,11 +332,36 @@ final class RideMapViewModel {
 
       focusedManeuverID = nil
       focusedManeuverCoordinate = nil
-      cameraPosition = .followRider
+      cameraPosition = followRiderCamera
       isFollowingRider = true
       isDrawerZoomFree = false
 
       DebugPrint(mode: .navigation, "Map following rider")
+   }
+
+   /// Follow camera that falls back to the rider's last known location rather
+   /// than `.automatic` (which would zoom out to a faraway GPX polyline before
+   /// MapKit's user-location fix arrives).
+   private var followRiderCamera: MapCameraPosition {
+      if let coord = latestKnownRiderCoordinate {
+         return .userLocation(
+            followsHeading: true,
+            fallback: .camera(MapCamera(centerCoordinate: coord, distance: 650))
+         )
+      }
+      return .followRider
+   }
+
+   private var latestKnownRiderCoordinate: CLLocationCoordinate2D? {
+      if let coord = routeGuidanceManager?.latestRiderCoordinate,
+         RideRouteDownsampler.isUsable(coord) {
+         return coord
+      }
+      if let coord = rideRouteRecorder.coordinates.last,
+         RideRouteDownsampler.isUsable(coord) {
+         return coord
+      }
+      return nil
    }
 
    /// Frames one planned step. Keeps the current 2D / 3D pitch.

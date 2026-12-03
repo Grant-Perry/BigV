@@ -58,7 +58,7 @@ struct RideTrafficPageView: View {
                onShowRadar: onShowRadar
             )
 
-            if routeGuidanceViewModel.isActive {
+            if routeGuidanceViewModel.showsBanner {
                RouteGuidanceStripView(
                   routeGuidanceViewModel: routeGuidanceViewModel,
                   rideMapViewModel: rideMapViewModel,
@@ -162,7 +162,7 @@ struct RideTrafficPageView: View {
                onShowRadar: onShowRadar
             )
 
-            if routeGuidanceViewModel.isActive {
+            if routeGuidanceViewModel.showsBanner {
                RouteGuidanceStripView(
                   routeGuidanceViewModel: routeGuidanceViewModel,
                   rideMapViewModel: rideMapViewModel,
