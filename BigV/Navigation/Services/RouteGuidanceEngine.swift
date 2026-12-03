@@ -246,11 +246,19 @@ struct RouteGuidanceEngine {
          events.append(.cue(cue))
       }
 
+      let bearingToRoute = RouteGuidanceGeometry.bearing(
+         from: fix.coordinate,
+         to: projection.closestCoordinate
+      )
+
       progress = RouteGuidanceProgress(
          isTracking: isLocated,
          distanceAlongRoute: routeProgress,
          distanceRemaining: remaining,
          lateralDeviation: lateralDeviation,
+         nearestRouteLatitude: projection.closestLatitude,
+         nearestRouteLongitude: projection.closestLongitude,
+         bearingToRoute: bearingToRoute,
          estimatedTimeRemaining: remaining / max(paceSpeed, configuration.minimumPaceSpeed),
          upcomingManeuverID: upcoming?.id,
          upcomingInstruction: upcoming?.instruction,
@@ -264,6 +272,27 @@ struct RouteGuidanceEngine {
 
       return events
    }
+
+   /// Global projection onto the prepared polyline without mutating tracking
+   /// state. Used during direct approach to detect when the rider intercepts
+   /// the trail anywhere along its length.
+   func nearestPoint(
+      to coordinate: CLLocationCoordinate2D,
+      course: Double
+   ) -> RouteGuidanceGeometry.Projection? {
+      guard isReady, RideRouteDownsampler.isUsable(coordinate) else { return nil }
+      return RouteGuidanceGeometry.locate(
+         coordinate,
+         on: coordinates,
+         cumulative: cumulative,
+         in: 0..<max(1, coordinates.count - 1),
+         course: course,
+         anchor: nil
+      )
+   }
+
+   /// Total distance of the prepared route, for display before tracking locks.
+   var totalDistance: CLLocationDistance { routeDistance }
 
    // MARK: - Locating
 

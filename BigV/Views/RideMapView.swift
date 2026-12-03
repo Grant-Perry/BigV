@@ -24,6 +24,7 @@ struct RideMapView: View {
          RideMapOverlayView(
             rideMapViewModel: rideMapViewModel,
             routeGuidanceViewModel: routeGuidanceViewModel,
+            riderHeading: rideViewModel.course,
             onCollapse: onCollapse
          )
       }

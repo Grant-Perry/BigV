@@ -69,6 +69,9 @@ struct RideLivePagerView: View {
          if finished { rideViewModel.cancelMetricSwap() }
          updateCompass()
       }
+      .onChange(of: routeGuidanceViewModel.isHoming) { _, _ in
+         updateCompass()
+      }
       .onChange(of: rideViewModel.selectedCockpitPage) { _, page in
          updateCompass()
          if page == .map { isMapPageMounted = true }
@@ -94,7 +97,11 @@ struct RideLivePagerView: View {
 
    private func updateCompass() {
       let page = rideViewModel.selectedCockpitPage
-      let wantsCompass = (page == .dashboard || page == .traffic)
+      let wantsCompass = (
+         page == .dashboard
+            || page == .traffic
+            || (page == .map && routeGuidanceViewModel.isHoming)
+      )
          && scenePhase == .active
          && !rideViewModel.isFinished
       if wantsCompass {

@@ -61,7 +61,8 @@ struct RideTrafficPageView: View {
             if routeGuidanceViewModel.isActive {
                RouteGuidanceStripView(
                   routeGuidanceViewModel: routeGuidanceViewModel,
-                  rideMapViewModel: rideMapViewModel
+                  rideMapViewModel: rideMapViewModel,
+                  riderHeading: rideViewModel.course
                )
             }
 
@@ -121,7 +122,9 @@ struct RideTrafficPageView: View {
          RideDashboardInstrumentHero(
             rideViewModel: rideViewModel,
             isExpanded: false,
-            layout: .column
+            layout: .column,
+            targetBearing: routeGuidanceViewModel.homingTargetBearing,
+            isTargetAlerting: routeGuidanceViewModel.isHomingMovingAway
          )
          .frame(maxHeight: .infinity)
          .layoutPriority(-1)
@@ -162,7 +165,8 @@ struct RideTrafficPageView: View {
             if routeGuidanceViewModel.isActive {
                RouteGuidanceStripView(
                   routeGuidanceViewModel: routeGuidanceViewModel,
-                  rideMapViewModel: rideMapViewModel
+                  rideMapViewModel: rideMapViewModel,
+                  riderHeading: rideViewModel.course
                )
             }
 
@@ -187,7 +191,9 @@ struct RideTrafficPageView: View {
             RideDashboardInstrumentHero(
                rideViewModel: rideViewModel,
                isExpanded: false,
-               layout: .landscape
+               layout: .landscape,
+               targetBearing: routeGuidanceViewModel.homingTargetBearing,
+               isTargetAlerting: routeGuidanceViewModel.isHomingMovingAway
             )
             .layoutPriority(1)
 

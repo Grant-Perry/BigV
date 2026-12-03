@@ -181,7 +181,8 @@ struct BigVApp: App {
          initialValue: RideMapViewModel(
             rideSessionManager: rideSessionManager,
             rideRouteRecorder: rideRouteRecorder,
-            plannedRouteManager: plannedRouteManager
+            plannedRouteManager: plannedRouteManager,
+            routeGuidanceManager: routeGuidanceManager
          )
       )
       _routePlannerViewModel = State(

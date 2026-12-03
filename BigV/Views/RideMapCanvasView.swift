@@ -42,6 +42,43 @@ struct RideMapCanvasView: View {
                .stroke(PlannedRouteStyle.line, style: PlannedRouteStyle.stroke)
          }
 
+         if rideMapViewModel.homingTetherCoordinates.count == 2 {
+            MapPolyline(coordinates: rideMapViewModel.homingTetherCoordinates)
+               .stroke(
+                  homingTetherColor,
+                  style: StrokeStyle(lineWidth: 3.5, lineCap: .round, dash: [8, 8])
+               )
+         }
+
+         if let trailhead = rideMapViewModel.courseStartCoordinate {
+            Annotation("Trailhead", coordinate: trailhead, anchor: .center) {
+               Circle()
+                  .fill(RideDashboardTheme.go)
+                  .stroke(.white, lineWidth: 2)
+                  .frame(width: 14, height: 14)
+            }
+            .annotationTitles(.hidden)
+         }
+
+         if let homingTarget = rideMapViewModel.homingTargetCoordinate {
+            Annotation(
+               rideMapViewModel.isHomingToTrailhead ? "Trailhead target" : "Rejoin route",
+               coordinate: homingTarget,
+               anchor: .center
+            ) {
+               ZStack {
+                  Circle()
+                     .stroke(homingTetherColor.opacity(0.45), lineWidth: 2)
+                     .frame(width: 26, height: 26)
+                  Circle()
+                     .fill(homingTetherColor)
+                     .stroke(.white, lineWidth: 2)
+                     .frame(width: 12, height: 12)
+               }
+            }
+            .annotationTitles(.hidden)
+         }
+
          if let focused = rideMapViewModel.focusedManeuverCoordinate {
             Annotation("Selected turn", coordinate: focused, anchor: .center) {
                Circle()
@@ -92,6 +129,15 @@ struct RideMapCanvasView: View {
          guard !isIdle else { return }
          rideMapViewModel.recenter()
       }
+   }
+
+   // MARK: - Homing Style
+
+   private var homingTetherColor: Color {
+      if rideMapViewModel.isHomingMovingAway { return RideDashboardTheme.amber }
+      return rideMapViewModel.isHomingToTrailhead
+         ? PlannedRouteStyle.line
+         : RideDashboardTheme.ember
    }
 
    // MARK: - Camera Handover

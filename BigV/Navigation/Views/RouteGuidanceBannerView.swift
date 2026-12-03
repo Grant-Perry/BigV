@@ -16,6 +16,10 @@ struct RouteGuidanceBannerView: View {
    let routeGuidanceViewModel: RouteGuidanceViewModel
    let rideMapViewModel: RideMapViewModel
 
+   /// Live rider heading (GPS course while rolling, magnetometer when stopped),
+   /// or negative when unknown. Drives the homing arrow relative to handlebars.
+   var riderHeading: Double = -1
+
    var body: some View {
       VStack(alignment: .leading, spacing: 8) {
          banner
@@ -82,11 +86,61 @@ struct RouteGuidanceBannerView: View {
 
    @ViewBuilder
    private var headline: some View {
-      if let statusTitle = routeGuidanceViewModel.statusTitle {
+      if let homing = routeGuidanceViewModel.homing {
+         homingHeadline(homing)
+      } else if let statusTitle = routeGuidanceViewModel.statusTitle {
          status(title: statusTitle)
       } else {
          instruction
       }
+   }
+
+   private func homingHeadline(_ homing: RouteHomingGuidance) -> some View {
+      HStack(alignment: .center, spacing: 12) {
+         RouteHomingArrowView(
+            targetBearing: homing.bearing,
+            riderHeading: riderHeading,
+            isMovingAway: homing.isMovingAway,
+            diameter: 54
+         )
+
+         VStack(alignment: .leading, spacing: 2) {
+            if let title = routeGuidanceViewModel.homingTitle {
+               Text(title)
+                  .font(.caption.weight(.heavy))
+                  .kerning(1.3)
+                  .foregroundStyle(homingAccent(homing))
+                  .accessibilityIdentifier("guidance.status")
+            }
+
+            if let distance = routeGuidanceViewModel.homingDistanceText {
+               Text(distance)
+                  .font(.system(size: 30, weight: .heavy, design: .rounded))
+                  .monospacedDigit()
+                  .foregroundStyle(RideDashboardTheme.ink)
+                  .lineLimit(1)
+                  .minimumScaleFactor(0.75)
+                  .accessibilityIdentifier("guidance.homingDistance")
+            }
+
+            if let detail = routeGuidanceViewModel.homingDirectionDetail(forRiderHeading: riderHeading) {
+               Text(detail)
+                  .font(.footnote.weight(.semibold))
+                  .foregroundStyle(
+                     homing.isMovingAway
+                        ? RideDashboardTheme.amber
+                        : RideDashboardTheme.ink(0.75)
+                  )
+                  .lineLimit(1)
+                  .accessibilityIdentifier("guidance.homingDirection")
+            }
+         }
+      }
+   }
+
+   private func homingAccent(_ homing: RouteHomingGuidance) -> Color {
+      if homing.isMovingAway { return RideDashboardTheme.amber }
+      return homing.kind == .trailhead ? PlannedRouteStyle.line : RideDashboardTheme.ember
    }
 
    private func status(title: String) -> some View {
@@ -150,17 +204,33 @@ struct RouteGuidanceBannerView: View {
    @ViewBuilder
    private var footer: some View {
       if !routeGuidanceViewModel.hasArrived {
-         HStack(spacing: 14) {
-            readout(
-               title: "TO GO",
-               value: "\(routeGuidanceViewModel.distanceRemaining) \(routeGuidanceViewModel.distanceRemainingUnit)"
-            )
+         if routeGuidanceViewModel.isDirectApproach {
+            HStack(spacing: 14) {
+               if let degrees = routeGuidanceViewModel.homingBearingDegreesText,
+                  let cardinal = routeGuidanceViewModel.homingCardinal {
+                  readout(title: "BEARING", value: "\(degrees) \(cardinal)")
+               }
 
-            readout(title: "ETA", value: routeGuidanceViewModel.arrivalTime)
+               readout(
+                  title: "TRAIL",
+                  value: "\(routeGuidanceViewModel.distanceRemaining) \(routeGuidanceViewModel.distanceRemainingUnit)"
+               )
 
-            readout(title: "LEFT", value: routeGuidanceViewModel.timeRemaining)
+               Spacer(minLength: 0)
+            }
+         } else {
+            HStack(spacing: 14) {
+               readout(
+                  title: "TO GO",
+                  value: "\(routeGuidanceViewModel.distanceRemaining) \(routeGuidanceViewModel.distanceRemainingUnit)"
+               )
 
-            Spacer(minLength: 0)
+               readout(title: "ETA", value: routeGuidanceViewModel.arrivalTime)
+
+               readout(title: "LEFT", value: routeGuidanceViewModel.timeRemaining)
+
+               Spacer(minLength: 0)
+            }
          }
       }
    }
@@ -186,6 +256,9 @@ struct RouteGuidanceBannerView: View {
 
    private var accent: Color {
       if routeGuidanceViewModel.hasArrived { return .green }
+      if let homing = routeGuidanceViewModel.homing {
+         return homingAccent(homing)
+      }
       if routeGuidanceViewModel.isAlerting { return .red }
       return PlannedRouteStyle.line
    }

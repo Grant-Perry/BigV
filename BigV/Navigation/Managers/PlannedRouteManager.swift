@@ -33,9 +33,13 @@ final class PlannedRouteManager {
    private(set) var destination: RouteDestination?
 
    /// The course the rider meant to ride, when `activeRoute` has a lead-in
-   /// stitched in front. Reroute uses this so a departure on the way to the
-   /// trailhead does not replace the trail with streets to its endpoint.
+   /// stitched in front or is awaiting a direct off-road approach. Reroute uses
+   /// this so a departure never replaces the trail with streets to its endpoint.
    private(set) var courseRoute: PlannedRoute?
+
+   /// True when no road cycling lead-in could be planned to a course's start,
+   /// so guidance should open in direct compass-homing mode to the trailhead.
+   private(set) var needsDirectApproach = false
 
    var hasActiveRoute: Bool { activeRoute?.isDrawable ?? false }
 
@@ -44,16 +48,24 @@ final class PlannedRouteManager {
    func activate(
       _ route: PlannedRoute,
       to destination: RouteDestination,
-      course: PlannedRoute? = nil
+      course: PlannedRoute? = nil,
+      needsDirectApproach: Bool = false
    ) {
       activeRoute = route
       self.destination = destination
       courseRoute = course
+      self.needsDirectApproach = needsDirectApproach
 
       DebugPrint(
          mode: .navigation,
-         "Activated \(route.source.rawValue) route to \(destination.name): \(route.coordinates.count) points, \(route.maneuvers.count) maneuvers"
+         "Activated \(route.source.rawValue) route to \(destination.name): \(route.coordinates.count) points, \(route.maneuvers.count) maneuvers\(needsDirectApproach ? " (direct approach)" : "")"
       )
+   }
+
+   /// Called by guidance once the rider reaches the trailhead or intercepts
+   /// the course line, ending the direct-approach phase.
+   func clearDirectApproach() {
+      needsDirectApproach = false
    }
 
    /// Attaches elevation to the active route in place, if it is still the one
@@ -81,6 +93,7 @@ final class PlannedRouteManager {
       activeRoute = nil
       destination = nil
       courseRoute = nil
+      needsDirectApproach = false
 
       DebugPrint(mode: .navigation, "Cleared planned route")
    }

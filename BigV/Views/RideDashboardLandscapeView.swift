@@ -34,7 +34,8 @@ struct RideDashboardLandscapeView: View {
             if routeGuidanceViewModel.isActive {
                RouteGuidanceStripView(
                   routeGuidanceViewModel: routeGuidanceViewModel,
-                  rideMapViewModel: rideMapViewModel
+                  rideMapViewModel: rideMapViewModel,
+                  riderHeading: rideViewModel.course
                )
             }
 
@@ -81,7 +82,9 @@ struct RideDashboardLandscapeView: View {
                RideDashboardInstrumentHero(
                   rideViewModel: rideViewModel,
                   isExpanded: false,
-                  layout: .landscape
+                  layout: .landscape,
+                  targetBearing: routeGuidanceViewModel.homingTargetBearing,
+                  isTargetAlerting: routeGuidanceViewModel.isHomingMovingAway
                )
             }
             .layoutPriority(1)

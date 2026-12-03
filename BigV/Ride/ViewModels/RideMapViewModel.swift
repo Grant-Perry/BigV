@@ -159,15 +159,18 @@ final class RideMapViewModel {
    private let rideSessionManager: RideSessionManager
    private let rideRouteRecorder: RideRouteRecorder
    private let plannedRouteManager: PlannedRouteManager
+   private let routeGuidanceManager: RouteGuidanceManager?
 
    init(
       rideSessionManager: RideSessionManager = RideSessionManager(),
       rideRouteRecorder: RideRouteRecorder = RideRouteRecorder(),
-      plannedRouteManager: PlannedRouteManager = PlannedRouteManager()
+      plannedRouteManager: PlannedRouteManager = PlannedRouteManager(),
+      routeGuidanceManager: RouteGuidanceManager? = nil
    ) {
       self.rideSessionManager = rideSessionManager
       self.rideRouteRecorder = rideRouteRecorder
       self.plannedRouteManager = plannedRouteManager
+      self.routeGuidanceManager = routeGuidanceManager
    }
 
    // MARK: - State
@@ -196,6 +199,37 @@ final class RideMapViewModel {
    }
 
    var destinationName: String? { plannedRouteManager.destination?.name }
+
+   /// Distinct trailhead pin for imported courses (GPX/retrace), so the rider
+   /// can tell start from finish on the live map.
+   var courseStartCoordinate: CLLocationCoordinate2D? {
+      guard let route = plannedRouteManager.courseRoute ?? plannedRouteManager.activeRoute,
+            route.source != .appleMaps
+      else { return nil }
+      return route.startCoordinate
+   }
+
+   /// Live straight-line ray from the rider to the active homing target
+   /// (trailhead or nearest rejoin point), visible even when the target is
+   /// off-screen at riding zoom.
+   var homingTetherCoordinates: [CLLocationCoordinate2D] {
+      guard let homing = routeGuidanceManager?.homing,
+            let rider = routeGuidanceManager?.latestRiderCoordinate
+      else { return [] }
+      return [rider, homing.targetCoordinate]
+   }
+
+   var homingTargetCoordinate: CLLocationCoordinate2D? {
+      routeGuidanceManager?.homing?.targetCoordinate
+   }
+
+   var isHomingToTrailhead: Bool {
+      routeGuidanceManager?.homing?.kind == .trailhead
+   }
+
+   var isHomingMovingAway: Bool {
+      routeGuidanceManager?.homing?.isMovingAway ?? false
+   }
 
    func clearPlannedRoute() {
       plannedRouteManager.clear()

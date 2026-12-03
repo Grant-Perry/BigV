@@ -30,7 +30,14 @@ final class RouteGuidanceViewModel {
 
    var isActive: Bool { phase.isActive }
    var isGuiding: Bool { phase == .guiding }
+   var isDirectApproach: Bool { phase == .directApproach }
    var hasArrived: Bool { phase == .arrived }
+
+   /// Live straight-line bearing and distance when no road route is available.
+   var homing: RouteHomingGuidance? { routeGuidanceManager.homing }
+   var isHoming: Bool { homing != nil }
+   var homingTargetBearing: Double? { homing?.bearing }
+   var isHomingMovingAway: Bool { homing?.isMovingAway ?? false }
 
    /// Whether the rider is being shown a turn rather than a problem.
    var showsInstruction: Bool {
@@ -89,13 +96,73 @@ final class RouteGuidanceViewModel {
       return "\(distanceRemaining) \(distanceRemainingUnit) · \(arrivalTime)"
    }
 
+   // MARK: - Homing Readouts
+
+   var homingDistanceText: String? {
+      guard let homing else { return nil }
+      return RouteGuidanceFormatters.homingDistance(homing.distance)
+   }
+
+   var homingCardinal: String? {
+      guard let homing else { return nil }
+      return RideFormatters.cardinal(homing.bearing)
+   }
+
+   var homingBearingDegreesText: String? {
+      guard let homing else { return nil }
+      return RideFormatters.headingDegrees(homing.bearing)
+   }
+
+   var homingTitle: String? {
+      guard let homing else { return nil }
+      return switch homing.kind {
+         case .trailhead: "TO TRAILHEAD"
+         case .rejoinRoute: "BACK TO ROUTE"
+      }
+   }
+
+   /// Human-readable live direction line relative to the handlebars, falling
+   /// back to true compass bearing when heading is unknown.
+   func homingDirectionDetail(forRiderHeading riderHeading: Double) -> String? {
+      guard let homing else { return nil }
+
+      if riderHeading >= 0 {
+         let relative = RouteGuidanceGeometry.relativeBearing(
+            from: riderHeading,
+            to: homing.bearing
+         )
+         if homing.isMovingAway {
+            return "Moving away · \(RouteGuidanceFormatters.correctionCue(relative))"
+         }
+         let cue = RouteGuidanceFormatters.relativeDirectionCue(relative)
+         if let cardinal = homingCardinal {
+            return "\(cardinal) · \(cue)"
+         }
+         return cue
+      }
+
+      if homing.isMovingAway {
+         if let cardinal = homingCardinal {
+            return "Moving away · Head \(cardinal)"
+         }
+         return "Moving away"
+      }
+
+      if let cardinal = homingCardinal, let degrees = homingBearingDegreesText {
+         return "\(cardinal) · \(degrees)"
+      }
+      return homingCardinal ?? homingBearingDegreesText
+   }
+
    // MARK: - Exceptions
 
-   /// The headline for anything that is not a turn: off route, rerouting,
-   /// arrival. `nil` means guidance is behaving and the instruction should show.
+   /// The headline for anything that is not a turn: direct approach, off route,
+   /// rerouting, arrival. `nil` means guidance is behaving and the instruction
+   /// should show.
    var statusTitle: String? {
       switch phase {
          case .inactive: nil
+         case .directApproach: "TO TRAILHEAD"
          case .guiding: progress.isAgainstRoute ? "WRONG WAY" : nil
          case .offRoute: "OFF ROUTE"
          case .rerouting: "REROUTING"
@@ -107,6 +174,7 @@ final class RouteGuidanceViewModel {
    var statusDetail: String? {
       switch phase {
          case .inactive: nil
+         case .directApproach: destinationName ?? "Follow the arrow to start"
          case .guiding: progress.isAgainstRoute ? "You are riding the route backwards" : nil
          case .offRoute: "Looking for a way back"
          case .rerouting: "Asking for a new route from here"
@@ -119,6 +187,7 @@ final class RouteGuidanceViewModel {
    var isAlerting: Bool {
       switch phase {
          case .offRoute, .rerouteUnavailable: true
+         case .directApproach: isHomingMovingAway
          case .guiding: progress.isAgainstRoute
          case .inactive, .rerouting, .arrived: false
       }

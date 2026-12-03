@@ -113,7 +113,8 @@ struct RideDashboardView: View {
          if routeGuidanceViewModel.isActive {
             RouteGuidanceStripView(
                routeGuidanceViewModel: routeGuidanceViewModel,
-               rideMapViewModel: rideMapViewModel
+               rideMapViewModel: rideMapViewModel,
+               riderHeading: rideViewModel.course
             )
          }
 
@@ -146,7 +147,9 @@ struct RideDashboardView: View {
       VStack(spacing: 10) {
          RideDashboardInstrumentHero(
             rideViewModel: rideViewModel,
-            isExpanded: !isDrawerOpen
+            isExpanded: !isDrawerOpen,
+            targetBearing: routeGuidanceViewModel.homingTargetBearing,
+            isTargetAlerting: routeGuidanceViewModel.isHomingMovingAway
          )
          .frame(maxHeight: .infinity)
          .layoutPriority(-1)

@@ -67,6 +67,15 @@ enum RouteGuidanceGeometry {
 
       /// Direction the segment runs, in degrees clockwise from north.
       let bearing: Double
+
+      /// Exact projected point on the segment, stored as scalars so
+      /// `Projection` stays `Equatable`.
+      let closestLatitude: Double
+      let closestLongitude: Double
+
+      var closestCoordinate: CLLocationCoordinate2D {
+         CLLocationCoordinate2D(latitude: closestLatitude, longitude: closestLongitude)
+      }
    }
 
    // MARK: - Cumulative Distances
@@ -267,7 +276,9 @@ enum RouteGuidanceGeometry {
             distanceAlongRoute: cumulative[index],
             lateralDistance: (start.x * start.x + start.y * start.y).squareRoot(),
             segmentIndex: index,
-            bearing: bearing(from: coordinates[index], to: coordinates[index + 1])
+            bearing: bearing(from: coordinates[index], to: coordinates[index + 1]),
+            closestLatitude: coordinates[index].latitude,
+            closestLongitude: coordinates[index].longitude
          )
       }
 
@@ -280,12 +291,18 @@ enum RouteGuidanceGeometry {
       let lateral = (closest.x * closest.x + closest.y * closest.y).squareRoot()
 
       let segmentLength = cumulative[index + 1] - cumulative[index]
+      let closestLatitude = coordinates[index].latitude
+         + (coordinates[index + 1].latitude - coordinates[index].latitude) * fraction
+      let closestLongitude = coordinates[index].longitude
+         + (coordinates[index + 1].longitude - coordinates[index].longitude) * fraction
 
       return Projection(
          distanceAlongRoute: cumulative[index] + segmentLength * fraction,
          lateralDistance: lateral,
          segmentIndex: index,
-         bearing: bearing(from: coordinates[index], to: coordinates[index + 1])
+         bearing: bearing(from: coordinates[index], to: coordinates[index + 1]),
+         closestLatitude: closestLatitude,
+         closestLongitude: closestLongitude
       )
    }
 
@@ -324,5 +341,16 @@ enum RouteGuidanceGeometry {
    static func bearingDelta(_ first: Double, _ second: Double) -> Double {
       let difference = abs(first - second).truncatingRemainder(dividingBy: 360)
       return difference > 180 ? 360 - difference : difference
+   }
+
+   /// Signed angle from `heading` to `targetBearing`, in `-180...180`.
+   ///
+   /// Zero is straight ahead, positive is clockwise (right), negative is
+   /// counterclockwise (left).
+   static func relativeBearing(from heading: Double, to targetBearing: Double) -> Double {
+      var delta = (targetBearing - heading).truncatingRemainder(dividingBy: 360)
+      if delta > 180 { delta -= 360 }
+      if delta < -180 { delta += 360 }
+      return delta
    }
 }

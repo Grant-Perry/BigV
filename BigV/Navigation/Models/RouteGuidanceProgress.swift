@@ -32,6 +32,23 @@ struct RouteGuidanceProgress: Sendable, Equatable {
    /// How far the rider is from the drawn line, perpendicular to it.
    var lateralDeviation: CLLocationDistance = 0
 
+   /// Closest projected point on the active route, carried as scalars so the
+   /// snapshot stays `Equatable`. Used by off-route homing and the map tether.
+   var nearestRouteLatitude: Double?
+   var nearestRouteLongitude: Double?
+
+   /// True bearing in degrees clockwise from north from the rider to the
+   /// closest point on the route.
+   var bearingToRoute: Double?
+
+   var nearestRouteCoordinate: CLLocationCoordinate2D? {
+      guard let nearestRouteLatitude, let nearestRouteLongitude else { return nil }
+      return CLLocationCoordinate2D(
+         latitude: nearestRouteLatitude,
+         longitude: nearestRouteLongitude
+      )
+   }
+
    // MARK: - Time
 
    var estimatedTimeRemaining: TimeInterval = 0

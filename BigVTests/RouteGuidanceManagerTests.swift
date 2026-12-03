@@ -597,6 +597,157 @@ struct RouteGuidanceManagerTests {
 
       #expect(second.isVoiceEnabled == false)
    }
+
+   // MARK: - Direct Compass Approach & Off-Route Homing
+
+   private func gpxTrail(startingAtEast startEast: Double = 1_200, length: Double = 600) -> PlannedRoute {
+      PlannedRoute(
+         id: UUID(),
+         source: .gpx,
+         name: "Backcountry Singletrack",
+         coordinates: stride(from: startEast, through: startEast + length, by: 20).map { point(east: $0) },
+         distance: length,
+         expectedTravelTime: 180,
+         maneuvers: [],
+         advisories: []
+      )
+   }
+
+   @Test func directApproachOpensInHomingModeWithLiveDistanceAndZeroReroutes() async {
+      let planner = FakeRoutePlanner()
+      let trail = gpxTrail(startingAtEast: 1_200, length: 600)
+      let plannedRouteManager = PlannedRouteManager()
+      plannedRouteManager.activate(
+         trail,
+         to: RouteDestination(name: trail.name, coordinate: point(east: 1_800)),
+         course: trail,
+         needsDirectApproach: true
+      )
+
+      let manager = makeManager(planner: planner, plannedRouteManager: plannedRouteManager)
+
+      // Rider starts 1,200 m west of the trailhead.
+      manager.follow(location(east: 0, second: 0), state: state())
+      #expect(manager.phase == .directApproach)
+      #expect(manager.homing?.kind == .trailhead)
+      #expect(abs((manager.homing?.distance ?? 0) - 1_200) < 15)
+      #expect(abs((manager.homing?.bearing ?? 0) - 90) < 2)
+      #expect(manager.latestRiderCoordinate != nil)
+
+      // Rider moves 300 m closer — live homing distance shrinks and Apple is never called.
+      manager.follow(location(east: 300, second: 30), state: state())
+      await settle()
+
+      #expect(manager.phase == .directApproach)
+      #expect(abs((manager.homing?.distance ?? 0) - 900) < 15)
+      #expect(manager.homing?.isMovingAway == false)
+      #expect(planner.requestCount == 0)
+   }
+
+   @Test func directApproachTransitionsToGuidingWhenReachingTrailhead() {
+      let trail = gpxTrail(startingAtEast: 1_200, length: 600)
+      let plannedRouteManager = PlannedRouteManager()
+      plannedRouteManager.activate(
+         trail,
+         to: RouteDestination(name: trail.name, coordinate: point(east: 1_800)),
+         course: trail,
+         needsDirectApproach: true
+      )
+      let manager = makeManager(planner: FakeRoutePlanner(), plannedRouteManager: plannedRouteManager)
+
+      manager.follow(location(east: 0, second: 0), state: state())
+      #expect(manager.phase == .directApproach)
+      let initialPulse = manager.turnPulse
+
+      // Rider arrives at the trailhead (within 15 m).
+      manager.follow(location(east: 1_195, second: 120), state: state())
+
+      #expect(manager.phase == .guiding)
+      #expect(manager.homing == nil)
+      #expect(plannedRouteManager.needsDirectApproach == false)
+      #expect(manager.turnPulse == initialPulse + 1)
+   }
+
+   @Test func directApproachTransitionsToGuidingWhenInterceptingTrailMidway() {
+      let trail = gpxTrail(startingAtEast: 1_200, length: 600)
+      let plannedRouteManager = PlannedRouteManager()
+      plannedRouteManager.activate(
+         trail,
+         to: RouteDestination(name: trail.name, coordinate: point(east: 1_800)),
+         course: trail,
+         needsDirectApproach: true
+      )
+      let manager = makeManager(planner: FakeRoutePlanner(), plannedRouteManager: plannedRouteManager)
+
+      manager.follow(location(east: 0, second: 0), state: state())
+      #expect(manager.phase == .directApproach)
+
+      // Rider cuts across onto the trail 300 m past the trailhead.
+      manager.follow(location(east: 1_500, north: 5, second: 120), state: state())
+
+      #expect(manager.phase == .guiding)
+      #expect(manager.homing == nil)
+      #expect(plannedRouteManager.needsDirectApproach == false)
+   }
+
+   @Test func leavingABareGPXCourseProtectsItFromStreetReroutesAndHomesBack() async {
+      let planner = FakeRoutePlanner()
+      planner.result = .success([straightRoute(length: 900, north: 90)])
+
+      let trail = gpxTrail(startingAtEast: 0, length: 1_000)
+      let plannedRouteManager = PlannedRouteManager()
+      plannedRouteManager.activate(
+         trail,
+         to: RouteDestination(name: trail.name, coordinate: point(east: 1_000))
+      )
+      let manager = makeManager(planner: planner, plannedRouteManager: plannedRouteManager)
+
+      ride(manager, from: 0, to: 200)
+      strayOffRoute(manager, east: 220, startingAtSecond: 100)
+      await settle()
+
+      #expect(planner.requestCount == 0)
+      #expect(plannedRouteManager.activeRoute?.id == trail.id)
+      #expect(manager.phase == .rerouteUnavailable)
+      #expect(manager.homing?.kind == .rejoinRoute)
+      #expect(abs((manager.homing?.distance ?? 0) - 90) < 12)
+      #expect(abs((manager.homing?.bearing ?? 0) - 180) < 5)
+   }
+
+   @Test func exhaustedRoadReroutesExposeLiveRejoinHomingAndClearOnRecovery() async {
+      let planner = FakeRoutePlanner()
+      planner.result = .failure(.noCyclingRoute)
+
+      let plannedRouteManager = PlannedRouteManager()
+      plannedRouteManager.activate(straightRoute(length: 2_000), to: destination)
+      let manager = makeManager(
+         planner: planner,
+         plannedRouteManager: plannedRouteManager,
+         configuration: RouteGuidanceManager.Configuration(
+            rerouteCooldown: 0,
+            maximumRerouteAttempts: 2
+         )
+      )
+
+      ride(manager, from: 0, to: 200)
+      strayOffRoute(manager, east: 220, startingAtSecond: 100)
+      for index in 0..<4 {
+         manager.follow(
+            location(east: 220, north: 120, second: 200 + Double(index)),
+            state: state()
+         )
+         await settle()
+      }
+
+      #expect(manager.phase == .rerouteUnavailable)
+      #expect(manager.homing?.kind == .rejoinRoute)
+      #expect(abs((manager.homing?.distance ?? 0) - 120) < 12)
+
+      // Return to the line — homing clears automatically.
+      ride(manager, from: 240, to: 280, startingAtSecond: 300)
+      #expect(manager.phase == .guiding)
+      #expect(manager.homing == nil)
+   }
 }
 
 // MARK: - Fake Planner

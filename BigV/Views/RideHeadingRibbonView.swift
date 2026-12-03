@@ -27,6 +27,12 @@ struct RideHeadingRibbonView: View {
    let isDimmed: Bool
    var isExpanded: Bool = false
 
+   /// Optional true bearing (`0..<360`) to an active homing target (trailhead
+   /// or off-route rejoin point). Drawn as an HSI heading bug on the tape, or
+   /// as a clamped edge chevron when outside the visible arc.
+   var targetBearing: Double? = nil
+   var isTargetAlerting: Bool = false
+
    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
    /// Unwrapped course the rose is drawn against. Allowed to run past ±360.
@@ -46,9 +52,15 @@ struct RideHeadingRibbonView: View {
                visibleSpan: visibleSpan,
                hasCourse: hasCourse,
                isDimmed: isDimmed,
-               isExpanded: isExpanded
+               isExpanded: isExpanded,
+               targetBearing: targetBearing,
+               isTargetAlerting: isTargetAlerting
             )
             .mask(edgeFade)
+
+            if let edgeSide = offWindowTargetSide {
+               edgeChevron(side: edgeSide)
+            }
 
             needle
          }
@@ -158,6 +170,39 @@ struct RideHeadingRibbonView: View {
       .rideGlassChrome(in: .capsule)
    }
 
+   private enum EdgeSide { case leading, trailing }
+
+   /// When a homing target lies outside the visible compass arc, pins a bright
+   /// directional chevron to the side the rider should turn toward.
+   private var offWindowTargetSide: EdgeSide? {
+      guard hasCourse, let targetBearing else { return nil }
+      let relative = RouteGuidanceGeometry.relativeBearing(
+         from: RideHeadingTapeGeometry.normalized(shownCourse),
+         to: targetBearing
+      )
+      let limit = visibleSpan / 2 - 6
+      if relative < -limit { return .leading }
+      if relative > limit { return .trailing }
+      return nil
+   }
+
+   private func edgeChevron(side: EdgeSide) -> some View {
+      let tint: Color = isTargetAlerting ? RideDashboardTheme.amber : PlannedRouteStyle.line
+      let icon = side == .leading ? "chevron.left.2" : "chevron.right.2"
+
+      return Image(systemName: icon)
+         .font(.system(size: isExpanded ? 14 : 12, weight: .black))
+         .foregroundStyle(tint)
+         .shadow(color: tint.opacity(0.6), radius: 5)
+         .padding(.horizontal, 6)
+         .frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity,
+            alignment: side == .leading ? .leading : .trailing
+         )
+         .allowsHitTesting(false)
+   }
+
    private var edgeFade: some View {
       LinearGradient(
          stops: [
@@ -183,6 +228,8 @@ private struct RideHeadingRose: View, Animatable {
    let hasCourse: Bool
    let isDimmed: Bool
    let isExpanded: Bool
+   let targetBearing: Double?
+   let isTargetAlerting: Bool
 
    var animatableData: Double {
       get { course }
@@ -249,7 +296,67 @@ private struct RideHeadingRose: View, Animatable {
                context.draw(numeral, at: CGPoint(x: x, y: numeralY), anchor: .center)
             }
          }
+
+         if hasCourse, let targetBearing {
+            drawTargetBug(
+               targetBearing: targetBearing,
+               in: &context,
+               size: size,
+               pointsPerDegree: pointsPerDegree,
+               baseline: baseline
+            )
+         }
       }
+   }
+
+   /// Draws an aviation-style HSI heading bug at `targetBearing` whenever the
+   /// target falls inside the visible compass arc.
+   private func drawTargetBug(
+      targetBearing: Double,
+      in context: inout GraphicsContext,
+      size: CGSize,
+      pointsPerDegree: Double,
+      baseline: CGFloat
+   ) {
+      let normalizedCourse = RideHeadingTapeGeometry.normalized(course)
+      let relative = RouteGuidanceGeometry.relativeBearing(
+         from: normalizedCourse,
+         to: targetBearing
+      )
+      guard abs(relative) <= visibleSpan / 2 - 4 else { return }
+
+      let x = size.width / 2 + relative * pointsPerDegree
+      let isAligned = !isTargetAlerting && abs(relative) <= 12
+      let bugColor: Color = if isTargetAlerting {
+         RideDashboardTheme.amber
+      } else if isAligned {
+         RideDashboardTheme.Compass.needleLight
+      } else {
+         PlannedRouteStyle.line
+      }
+
+      // Subtle vertical sightline from the bug down to the tick baseline.
+      var stem = Path()
+      stem.move(to: CGPoint(x: x, y: 11))
+      stem.addLine(to: CGPoint(x: x, y: baseline - 2))
+      context.stroke(
+         stem,
+         with: .color(bugColor.opacity(isAligned ? 0.55 : 0.35)),
+         style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [3, 3])
+      )
+
+      // Top HSI bug chevron pointing down onto the target bearing.
+      let halfWidth: CGFloat = isExpanded ? 7.5 : 6.5
+      let tipY: CGFloat = isExpanded ? 12 : 10.5
+      var bug = Path()
+      bug.move(to: CGPoint(x: x - halfWidth, y: 1))
+      bug.addLine(to: CGPoint(x: x + halfWidth, y: 1))
+      bug.addLine(to: CGPoint(x: x, y: tipY))
+      bug.closeSubpath()
+
+      var glow = context
+      glow.addFilter(.shadow(color: bugColor.opacity(0.75), radius: 5))
+      glow.fill(bug, with: .color(bugColor))
    }
 
    private func cardinalColor(isNear: Bool) -> Color {

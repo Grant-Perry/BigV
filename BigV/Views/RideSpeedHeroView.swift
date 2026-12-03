@@ -32,6 +32,8 @@ struct RideSpeedHeroView: View {
    let isDimmed: Bool
    var isExpanded: Bool = false
    var layout: Layout = .portrait
+   var targetBearing: Double? = nil
+   var isTargetAlerting: Bool = false
 
    var averageValue: String? = nil
    var maximumValue: String? = nil
@@ -93,7 +95,9 @@ struct RideSpeedHeroView: View {
                      heading: heading,
                      headingDegrees: headingDegrees,
                      isDimmed: isDimmed,
-                     isExpanded: isExpanded && layout == .portrait
+                     isExpanded: isExpanded && layout == .portrait,
+                     targetBearing: targetBearing,
+                     isTargetAlerting: isTargetAlerting
                   )
                }
                .padding(.horizontal, 14)

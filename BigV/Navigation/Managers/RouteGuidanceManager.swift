@@ -46,6 +46,14 @@ final class RouteGuidanceManager {
    private(set) var progress: RouteGuidanceProgress = .inactive
    private(set) var destinationName: String?
 
+   /// Live straight-line compass guidance when no road route is available —
+   /// either approaching a trailhead off-road or rejoining a route off-course.
+   private(set) var homing: RouteHomingGuidance?
+
+   /// Last accepted rider coordinate, exposed so the map can draw a live
+   /// dashed vector tether from the rider to `homing?.targetCoordinate`.
+   private(set) var latestRiderCoordinate: CLLocationCoordinate2D?
+
    /// Real MapKit steps from the active route. Empty when nothing is being followed.
    var maneuvers: [PlannedRouteManeuver] {
       plannedRouteManager.activeRoute?.maneuvers ?? []
@@ -82,6 +90,7 @@ final class RouteGuidanceManager {
    private let configuration: Configuration
 
    private var engine: RouteGuidanceEngine
+   private var homingTracker = RouteHomingTracker()
 
    // MARK: - Private State
 
@@ -94,6 +103,12 @@ final class RouteGuidanceManager {
    private var suppressedRouteID: PlannedRoute.ID?
 
    private var latestFix: RouteGuidanceFix?
+
+   /// True while guiding straight-line to a course's trailhead after road
+   /// approach planning failed. Cleared the moment the rider reaches the start
+   /// or intercepts the course line.
+   private var isInDirectApproach = false
+   private var directApproachStartCoordinate: CLLocationCoordinate2D?
 
    private var rerouteGeneration = RouteRequestGeneration()
    private var rerouteTask: Task<Void, Never>?
@@ -161,16 +176,23 @@ final class RouteGuidanceManager {
          timestamp: location.timestamp
       )
       latestFix = fix
+      latestRiderCoordinate = location.coordinate
+
+      if isInDirectApproach {
+         followDirectApproach(fix)
+         return
+      }
 
       let events = engine.ingest(fix)
       progress = engine.progress
 
       for event in events {
-         handle(event)
+         handle(event, at: fix)
       }
 
       refreshPhase()
       attemptRerouteIfNeeded()
+      refreshOffRouteHoming(at: fix)
    }
 
    // MARK: - Lifecycle
@@ -181,9 +203,14 @@ final class RouteGuidanceManager {
       cancelRerouting()
 
       engine.reset()
+      homingTracker.reset()
       progress = .inactive
       phase = .inactive
       destinationName = nil
+      homing = nil
+      latestRiderCoordinate = nil
+      isInDirectApproach = false
+      directApproachStartCoordinate = nil
       followedRouteID = nil
       suppressedRouteID = nil
       latestFix = nil
@@ -230,6 +257,10 @@ final class RouteGuidanceManager {
       cancelRerouting()
 
       engine.prepare(route)
+      homingTracker.reset()
+      homing = nil
+      isInDirectApproach = false
+      directApproachStartCoordinate = nil
       progress = engine.progress
       followedRouteID = route.id
       suppressedRouteID = nil
@@ -243,11 +274,92 @@ final class RouteGuidanceManager {
          return
       }
 
+      if plannedRouteManager.needsDirectApproach, let start = route.startCoordinate {
+         isInDirectApproach = true
+         directApproachStartCoordinate = start
+         homingTracker.begin(kind: .trailhead)
+         progress = RouteGuidanceProgress(distanceRemaining: engine.totalDistance)
+         phase = .directApproach
+         DebugPrint(mode: .navigation, "Entered direct compass approach to trailhead")
+         return
+      }
+
       phase = .guiding
 
       if let greeting {
          announcer.speak(greeting)
       }
+   }
+
+   // MARK: - Direct Approach
+
+   /// Straight-line compass homing to a course's start when no road lead-in
+   /// exists. Transitions seamlessly into route tracking as soon as the rider
+   /// reaches the trailhead or intercepts the trail anywhere along its length.
+   private func followDirectApproach(_ fix: RouteGuidanceFix) {
+      guard let start = directApproachStartCoordinate else {
+         isInDirectApproach = false
+         phase = .guiding
+         return
+      }
+
+      let distanceToStart = RideRouteDownsampler.meters(from: fix.coordinate, to: start)
+      let projection = engine.nearestPoint(to: fix.coordinate, course: fix.course)
+
+      if homingTracker.evaluateJoin(
+         distanceToTarget: distanceToStart,
+         lateralDistanceToCourse: projection?.lateralDistance
+      ) {
+         isInDirectApproach = false
+         directApproachStartCoordinate = nil
+         homing = nil
+         homingTracker.reset()
+         plannedRouteManager.clearDirectApproach()
+
+         let events = engine.ingest(fix)
+         progress = engine.progress
+         phase = .guiding
+         turnPulse += 1
+
+         announcer.speak("Joined \(courseJoinLabel).")
+         DebugPrint(mode: .navigation, "Joined course from direct approach")
+
+         for event in events {
+            handle(event, at: fix)
+         }
+         refreshPhase()
+         return
+      }
+
+      if let update = homingTracker.update(
+         from: fix.coordinate,
+         to: start,
+         riderCourse: fix.course,
+         at: fix.timestamp
+      ) {
+         homing = update.guidance
+         progress = RouteGuidanceProgress(
+            isTracking: false,
+            distanceAlongRoute: 0,
+            distanceRemaining: engine.totalDistance,
+            lateralDeviation: update.guidance.distance,
+            nearestRouteLatitude: start.latitude,
+            nearestRouteLongitude: start.longitude,
+            bearingToRoute: update.guidance.bearing
+         )
+
+         if let spoken = update.spokenAnnouncement {
+            announcer.speak(spoken)
+         }
+      }
+
+      phase = .directApproach
+   }
+
+   private var courseJoinLabel: String {
+      if let name = plannedRouteManager.courseRoute?.name, !name.isEmpty { return name }
+      if let name = destinationName, !name.isEmpty { return name }
+      return "the route"
    }
 
    private var startPhrase: String {
@@ -261,7 +373,7 @@ final class RouteGuidanceManager {
 
    /// Every branch here runs only while a route is being followed, which is what
    /// keeps guidance silent when it is inactive.
-   private func handle(_ event: RouteGuidanceEvent) {
+   private func handle(_ event: RouteGuidanceEvent, at fix: RouteGuidanceFix) {
       switch event {
          case .cue(let cue):
             announcer.speak(RouteGuidanceFormatters.spokenCue(cue))
@@ -271,11 +383,28 @@ final class RouteGuidanceManager {
             }
 
          case .departedRoute:
-            announcer.speak("Off route.")
+            if isOffProtectedCourse, let target = progress.nearestRouteCoordinate {
+               let distance = RideRouteDownsampler.meters(from: fix.coordinate, to: target)
+               let bearing = RouteGuidanceGeometry.bearing(from: fix.coordinate, to: target)
+               announcer.speak(
+                  RouteGuidanceFormatters.offRouteHomingPhrase(
+                     distance: distance,
+                     bearing: bearing,
+                     riderCourse: fix.course,
+                     isProtectedTrail: true
+                  )
+               )
+               homingTracker.begin(kind: .rejoinRoute)
+               homingTracker.noteExternalAnnouncement(at: fix.timestamp)
+            } else {
+               announcer.speak("Off route.")
+            }
 
          case .regainedRoute:
             cancelRerouting()
             rerouteFailureCount = 0
+            homing = nil
+            homingTracker.reset()
             announcer.speak("Back on route.")
 
          case .arrived:
@@ -291,6 +420,11 @@ final class RouteGuidanceManager {
       phase = .arrived
       cancelRerouting()
       engine.reset()
+      homingTracker.reset()
+      homing = nil
+      latestRiderCoordinate = nil
+      isInDirectApproach = false
+      directApproachStartCoordinate = nil
       followedRouteID = nil
       suppressedRouteID = nil
       latestFix = nil
@@ -298,6 +432,39 @@ final class RouteGuidanceManager {
       // Following a dashed line to a place the rider is already standing is worse
       // than no line at all, so the route goes and the arrival banner takes over.
       plannedRouteManager.clear()
+   }
+
+   // MARK: - Off-Route Homing
+
+   /// Keeps a live bearing and straight-line distance back to the route while
+   /// off-course so the rider always has an arrow instead of dead red text.
+   private func refreshOffRouteHoming(at fix: RouteGuidanceFix) {
+      guard phase == .rerouteUnavailable || phase == .offRoute,
+            let target = progress.nearestRouteCoordinate
+      else {
+         if homing != nil {
+            homing = nil
+            homingTracker.reset()
+         }
+         return
+      }
+
+      if homingTracker.kind != .rejoinRoute {
+         homingTracker.begin(kind: .rejoinRoute)
+      }
+
+      if let update = homingTracker.update(
+         from: fix.coordinate,
+         to: target,
+         riderCourse: fix.course,
+         at: fix.timestamp,
+         allowVoice: phase == .rerouteUnavailable
+      ) {
+         homing = update.guidance
+         if let spoken = update.spokenAnnouncement {
+            announcer.speak(spoken)
+         }
+      }
    }
 
    // MARK: - Phase
@@ -358,13 +525,22 @@ final class RouteGuidanceManager {
    }
 
    /// The rider left the course they meant to ride, not the lead-in to it.
+   ///
+   /// A bare GPX or retrace course with no stitched road approach is protected
+   /// along its entire length so Apple street directions never overwrite the
+   /// trail the rider chose.
    private var isOffProtectedCourse: Bool {
-      guard plannedRouteManager.courseRoute != nil,
-            let join = plannedRouteManager.activeRoute?.approachDistance,
-            join > 1
-      else { return false }
+      guard let active = plannedRouteManager.activeRoute else { return false }
 
-      return progress.distanceAlongRoute >= join
+      if active.source != .appleMaps, !active.hasApproach {
+         return true
+      }
+
+      guard plannedRouteManager.courseRoute != nil, active.hasApproach else {
+         return false
+      }
+
+      return progress.distanceAlongRoute >= active.approachDistance
    }
 
    /// Lead-in departures reroute to the trailhead so the course can be
@@ -449,11 +625,41 @@ final class RouteGuidanceManager {
 
       guard rerouteFailureCount >= configuration.maximumRerouteAttempts else {
          refreshPhase()
+         if let fix = latestFix {
+            refreshOffRouteHoming(at: fix)
+         }
          return
       }
 
       phase = .rerouteUnavailable
-      announcer.speak("Could not find a new route. Head back to the route.")
+
+      if let fix = latestFix, let target = progress.nearestRouteCoordinate {
+         let distance = RideRouteDownsampler.meters(from: fix.coordinate, to: target)
+         let bearing = RouteGuidanceGeometry.bearing(from: fix.coordinate, to: target)
+         announcer.speak(
+            RouteGuidanceFormatters.offRouteHomingPhrase(
+               distance: distance,
+               bearing: bearing,
+               riderCourse: fix.course,
+               isProtectedTrail: false
+            )
+         )
+         if homingTracker.kind != .rejoinRoute {
+            homingTracker.begin(kind: .rejoinRoute)
+         }
+         homingTracker.noteExternalAnnouncement(at: fix.timestamp)
+         if let update = homingTracker.update(
+            from: fix.coordinate,
+            to: target,
+            riderCourse: fix.course,
+            at: fix.timestamp,
+            allowVoice: false
+         ) {
+            homing = update.guidance
+         }
+      } else {
+         announcer.speak("Could not find a new route. Head back to the route.")
+      }
    }
 
    private func cancelRerouting() {

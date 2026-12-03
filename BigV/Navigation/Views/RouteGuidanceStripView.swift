@@ -17,6 +17,10 @@ struct RouteGuidanceStripView: View {
    let routeGuidanceViewModel: RouteGuidanceViewModel
    let rideMapViewModel: RideMapViewModel
 
+   /// Live rider heading (GPS course while rolling, magnetometer when stopped),
+   /// or negative when unknown.
+   var riderHeading: Double = -1
+
    var body: some View {
       VStack(alignment: .leading, spacing: 8) {
          strip
@@ -58,16 +62,34 @@ struct RouteGuidanceStripView: View {
    }
 
    private var turnSummary: some View {
-      HStack(spacing: 12) {
-         Image(systemName: .guidanceIcon)
-            .font(.footnote.weight(.bold))
-            .foregroundStyle(accent)
+      HStack(spacing: 10) {
+         if let homing = routeGuidanceViewModel.homing {
+            RouteHomingArrowView(
+               targetBearing: homing.bearing,
+               riderHeading: riderHeading,
+               isMovingAway: homing.isMovingAway,
+               diameter: 38
+            )
+         } else {
+            Image(systemName: .guidanceIcon)
+               .font(.footnote.weight(.bold))
+               .foregroundStyle(accent)
+         }
 
          content
 
          Spacer(minLength: 0)
 
-         if let turnDistance = routeGuidanceViewModel.turnDistance,
+         if routeGuidanceViewModel.isHoming,
+            let distance = routeGuidanceViewModel.homingDistanceText {
+            Text(distance)
+               .font(.system(size: 22, weight: .heavy, design: .rounded))
+               .monospacedDigit()
+               .foregroundStyle(accent)
+               .lineLimit(1)
+               .minimumScaleFactor(0.8)
+               .accessibilityIdentifier("dashboard.guidance.homingDistance")
+         } else if let turnDistance = routeGuidanceViewModel.turnDistance,
             routeGuidanceViewModel.showsInstruction {
             Text(turnDistance)
                .font(.system(size: 22, weight: .heavy, design: .rounded))
@@ -99,7 +121,27 @@ struct RouteGuidanceStripView: View {
 
    @ViewBuilder
    private var content: some View {
-      if let statusTitle = routeGuidanceViewModel.statusTitle {
+      if let homing = routeGuidanceViewModel.homing {
+         VStack(alignment: .leading, spacing: 1) {
+            if let title = routeGuidanceViewModel.homingTitle {
+               Text(title)
+                  .font(.caption.weight(.heavy))
+                  .kerning(1)
+                  .foregroundStyle(accent)
+            }
+
+            if let detail = routeGuidanceViewModel.homingDirectionDetail(forRiderHeading: riderHeading) {
+               Text(detail)
+                  .font(.caption.weight(.semibold))
+                  .foregroundStyle(
+                     homing.isMovingAway
+                        ? RideDashboardTheme.amber
+                        : RideDashboardTheme.ink(0.8)
+                  )
+                  .lineLimit(1)
+            }
+         }
+      } else if let statusTitle = routeGuidanceViewModel.statusTitle {
          VStack(alignment: .leading, spacing: 1) {
             Text(statusTitle)
                .font(.subheadline.weight(.heavy))
@@ -126,6 +168,10 @@ struct RouteGuidanceStripView: View {
 
    private var accent: Color {
       if routeGuidanceViewModel.hasArrived { return .green }
+      if let homing = routeGuidanceViewModel.homing {
+         if homing.isMovingAway { return RideDashboardTheme.amber }
+         return homing.kind == .trailhead ? PlannedRouteStyle.line : RideDashboardTheme.ember
+      }
       if routeGuidanceViewModel.isAlerting { return .red }
       return PlannedRouteStyle.line
    }

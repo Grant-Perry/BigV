@@ -13,6 +13,7 @@ struct RideMapOverlayView: View {
 
    let rideMapViewModel: RideMapViewModel
    let routeGuidanceViewModel: RouteGuidanceViewModel
+   var riderHeading: Double = -1
 
    /// Back to the dashboard. The page swipe still works, but a map that pans
    /// edge to edge eats most drags, so the way out cannot be a gesture alone.
@@ -23,7 +24,8 @@ struct RideMapOverlayView: View {
          if routeGuidanceViewModel.isActive {
             RouteGuidanceBannerView(
                routeGuidanceViewModel: routeGuidanceViewModel,
-               rideMapViewModel: rideMapViewModel
+               rideMapViewModel: rideMapViewModel,
+               riderHeading: riderHeading
             )
          }
 

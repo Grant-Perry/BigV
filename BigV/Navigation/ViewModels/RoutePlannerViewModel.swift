@@ -290,7 +290,8 @@ final class RoutePlannerViewModel {
       plannedRouteManager.activate(
          prepared.route,
          to: destination,
-         course: prepared.course
+         course: prepared.course,
+         needsDirectApproach: prepared.needsDirectApproach
       )
       enrichActiveRouteIfNeeded(prepared.route)
 
@@ -321,14 +322,15 @@ final class RoutePlannerViewModel {
       _ route: PlannedRoute,
       destination: RouteDestination,
       ticket: UInt64
-   ) async -> (route: PlannedRoute, course: PlannedRoute?)? {
+   ) async -> (route: PlannedRoute, course: PlannedRoute?, needsDirectApproach: Bool)? {
       guard route.source != .appleMaps,
             let origin = await currentLocationProbe.coordinate(),
             let start = route.startCoordinate,
             RouteApproachPolicy.needsApproach(from: origin, to: start)
       else {
          guard generation.isCurrent(ticket) else { return nil }
-         return (route, nil)
+         let protectedCourse = route.source != .appleMaps ? route : nil
+         return (route, protectedCourse, false)
       }
 
       isPlanningApproach = true
@@ -348,14 +350,14 @@ final class RoutePlannerViewModel {
                mode: .navigation,
                "Stitched \(Int(approach.distance)) m approach onto \(route.name)"
             )
-            return (stitched, route)
+            return (stitched, route, false)
          }
       } catch {
-         DebugPrint(mode: .navigation, "Approach planning failed: \(error)")
+         DebugPrint(mode: .navigation, "Approach planning failed — switching to direct compass homing: \(error)")
       }
 
       guard generation.isCurrent(ticket) else { return nil }
-      return (route, nil)
+      return (route, route, true)
    }
 
    func cancelPreview() {

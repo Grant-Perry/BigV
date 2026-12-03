@@ -16,6 +16,8 @@ struct RideDashboardInstrumentHero: View {
    let rideViewModel: RideViewModel
    let isExpanded: Bool
    var layout: RideSpeedHeroView.Layout = .portrait
+   var targetBearing: Double? = nil
+   var isTargetAlerting: Bool = false
 
    var body: some View {
       RideSpeedHeroView(
@@ -27,6 +29,8 @@ struct RideDashboardInstrumentHero: View {
          isDimmed: isDimmed,
          isExpanded: isExpanded,
          layout: layout,
+         targetBearing: targetBearing,
+         isTargetAlerting: isTargetAlerting,
          averageValue: showsChip(for: .averageSpeed) ? rideViewModel.averageSpeed : nil,
          maximumValue: showsChip(for: .maximumSpeed) ? rideViewModel.maximumSpeed : nil,
          isSpeedChartSelected: rideViewModel.selectedMetric == .speed,
